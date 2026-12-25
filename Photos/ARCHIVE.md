@@ -64,6 +64,10 @@ The test selection stays fixed at 1,000 items. The database can record multiple 
 
 ## Photos-first queue
 
+Open Photo-Progress.cmd for a read-only monitor. Q exits the monitor and M opens the latest available volume map. The time bar combines prior volumes with current readback progress. The library estimate extrapolates observed seconds per item across completed runs. This range excludes pauses, publication and the later video pass. It can change as media sizes and throttling change. The calendar strip groups capture dates in the active selection. The green readback count reflects successful receipts.
+
+New volume plans identify individual Apple asset records. Multiple records can share an original while retaining separate edits and metadata. Legacy plans used master identifiers. They remain immutable. Review additional versions of already verified legacy masters separately during reconciliation.
+
 The practical preference is to protect as many photos as possible early. Work from the older end of the main library in windows. Within each window prefer earlier capture years, then smaller total bytes including edits and motion. Keep a Live Photo together even if its video is large. A larger still can wait for the next volume. Standalone videos remain important and are deferred for a separate pass. Their IDs and selection exceptions are recorded privately in deferred files. The queue does not automatically start the video pass.
 
 Order changes what is recoverable after an interruption and how quickly the verified count grows. It has no effect on the verification standard. FileKit freezes each selection, uses asset identity and prior verification receipts to skip earlier work, and revisits boundary windows. An exhaustive pass at the end looks for gaps and new arrivals. Only the visible main collection is scanned. Check exceptions, other collections and edits to previously verified items separately. Asset IDs alone do not detect later edits. A local checkpoint or 100% within one selection cannot establish full library coverage.
@@ -100,6 +104,8 @@ Run Archive-Timeline.cmd or dotnet run --project Photos -c Release -- archive ti
 Choose a period to move from yearly or monthly totals through days and hours to individual items. Expand an item to see its part, size and available edits. Use verification history to replay progress or jump to the latest receipt. This records verified coverage within this sample, not the entire library. No captured images, filenames, precise locations or account IDs are embedded.
 
 ## Google Drive service-level audit
+
+New limit rows in attempts.csv record allowlisted rclone diagnostics when present. They describe underlying attempts and are excluded from the attempt denominator. Generic rateLimitExceeded alone cannot attribute the issue to a specific quota. Keep a separate record of the exact quota message when available. Check the [rclone client setup](https://rclone.org/drive/#making-your-own-client-id) before comparing shared and dedicated projects.
 
     dotnet run --project Photos -c Release -- archive drive-audit
     dotnet run --project Photos -c Release -- archive drive-audit 2026-12

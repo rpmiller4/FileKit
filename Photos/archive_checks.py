@@ -17,7 +17,9 @@ class Tests(unittest.TestCase):
             offset=0
             def __len__(self):return len(rows)
             def __iter__(self):return iter(rows[self.offset:])
-        rows=[SimpleNamespace(id=str(i),item_type=None) for i in range(205)]
+        rows=[SimpleNamespace(id=str(i),item_type=None,_asset_record={'recordName':str(i)}) for i in range(205)]
+        rows[199].id=rows[198].id
+        asset_id=lambda i:api['asset_key'](rows[int(i)])
         rows[202].item_type=api['AssetItemType'].MOVIE
         def describe(x):
             return dict(id=key(x.id),created=str(2020-int(x.id)//100)+'-01-02',
@@ -37,7 +39,7 @@ class Tests(unittest.TestCase):
                     cfg=dict(destination=run,items=60,window=100)
                     with patch.dict(api['older'].__globals__,state=state,root=root,cfg=cfg,describe=describe):
                         items=api['older'](client,'user',None)[1]
-                        if i==1:self.assertEqual([x['id'] for x in items[:3]],list(map(key,['200','203','204'])))
+                        if i==1:self.assertEqual([x['id'] for x in items[:3]],list(map(asset_id,['200','203','204'])))
                         plan=json.loads((root/'selection.json').read_text())
                         self.assertEqual(items,api['older'](client,'user',plan)[1])
                     self.assertFalse(seen.intersection(x['id'] for x in items))
@@ -45,7 +47,7 @@ class Tests(unittest.TestCase):
                     db.executemany('INSERT INTO inventory VALUES(?,?,?,?)',[('user',x['id'],'verified',run) for x in items])
                     db.commit()
                     (root/'published.json').write_text('{}')
-                self.assertEqual(seen,{key(str(i)) for i in range(205) if i not in (201,202)})
+                self.assertEqual(seen,{asset_id(i) for i in range(205) if i not in (201,202)})
     def test_manifest_resume(self):
         import sqlite3,json
         api=runpy.run_path(str(source/'manifest.py'))

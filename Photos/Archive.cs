@@ -78,8 +78,14 @@ class Archive
             using var proc = Process.Start(psi)!;
             var stdout = proc.StandardOutput.ReadToEndAsync();
             bool throttle = false, timeout = false, transient = false;
+            string? limit=null;
             while (proc.StandardError.ReadLine() is string line)
             {
+                if(line.Contains("userRateLimitExceeded",StringComparison.OrdinalIgnoreCase)) limit="userRateLimitExceeded";
+                else if(line.Contains("rateLimitExceeded",StringComparison.OrdinalIgnoreCase))
+                    limit ??= line.Contains("Previous quota: Requests per minute'",StringComparison.OrdinalIgnoreCase)
+                        ? "project-requests-per-minute" : "rateLimitExceeded";
+                else if(line.Contains("429 Too Many",StringComparison.OrdinalIgnoreCase)) limit ??="HTTP-429";
                 throttle |= Regex.IsMatch(line, "HTTP 429|429 Too Many|rateLimitExceeded|quotaExceeded|rate limit", RegexOptions.IgnoreCase);
                 timeout |= Regex.IsMatch(line, "timed? ?out|timeout|deadline exceeded", RegexOptions.IgnoreCase);
                 transient |= Regex.IsMatch(line, "connection reset|unexpected EOF|5[0-9][0-9] (Internal|Service|Bad Gateway)|temporarily unavailable", RegexOptions.IgnoreCase);
@@ -88,6 +94,11 @@ class Archive
             proc.WaitForExit();
             var result = stdout.GetAwaiter().GetResult();
             var ok = proc.ExitCode == 0;
+            if(limit!=null)
+            {
+                Console.WriteLine($"Drive limit | {phase} | {limit}");
+                Log("limit",batch,0,0,limit);
+            }
             bool retry = !ok && phase != "copy" && (throttle || timeout || transient) && i < cfg.retries;
             var delay = retry ? Math.Min(120, 2 << i) : 0;
             Log(phase, batch, timer.Elapsed.TotalSeconds, ok ? bytes : 0, ok ? "ok" : throttle ? "throttle" : timeout ? "timeout" : transient ? "transient" : "exit-" + proc.ExitCode, delay);

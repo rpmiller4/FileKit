@@ -52,8 +52,8 @@ def attempts(folder,month,now):
         if not re.fullmatch('[0-9a-f]{16}',path.parent.name):continue
         with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=15)) as db:
             for t,b,p,s,status,w,d in db.execute('SELECT at,batch,phase,seconds,status,workers,delay FROM events WHERE at>=? AND at<? AND at<=? ORDER BY at',(lo,hi,now)):
-                if p not in fields and p!='backoff':continue
-                if not re.fullmatch(r'ok|throttle|timeout|transient|exit-\d+|retry',status):status='other'
+                if p not in fields and p not in ('backoff','limit'):continue
+                if not re.fullmatch(r'ok|throttle|timeout|transient|exit-\d+|retry|userRateLimitExceeded|project-requests-per-minute|rateLimitExceeded|HTTP-429',status):status='other'
                 yield (t,'vol-'+path.parent.name,int(b),p,status,round(s,3),int(w),float(d))
 
 def summarize(rows):

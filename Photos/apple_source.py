@@ -69,6 +69,10 @@ from contextlib import closing
 def priority(a):
     return (a['created'][:4],sum(f['size'] for f in a['parts'].values()),a['created'],a['id'])
 
+def asset_key(x):
+    # Multiple Apple library records can reference one original master.
+    return key('CPLAsset:'+x._asset_record['recordName'])
+
 def older(client,user,old):
     db=state/'library.sqlite'
     require(db.is_file(),'No verified inventory')
@@ -80,6 +84,7 @@ def older(client,user,old):
     require(0<total and 100<=window<=5000,'Invalid inventory window')
     print('Main library count',total,'prior verified',len(done),flush=True)
     wanted={a['id'] for a in old['assets']} if old else None
+    by_asset=not old or old.get('identity')=='CPLAsset'
     found={}
     objects={}
     end=total
@@ -105,8 +110,9 @@ def older(client,user,old):
         album=client.photos.all
         album.offset=start
         for x in itertools.islice(album,end-start):
-            uid=key(x.id)
-            if uid in done or (wanted is not None and uid not in wanted):continue
+            master=key(x.id)
+            uid=asset_key(x) if by_asset else master
+            if master in done or uid in done or (wanted is not None and uid not in wanted):continue
             if x.item_type==AssetItemType.MOVIE:
                 deferred.add(uid)
                 continue
@@ -115,6 +121,9 @@ def older(client,user,old):
                 if old: raise
                 skipped.add((uid,type(exc).__name__))
                 continue
+            if by_asset:
+                a['master']=master
+                a['id']=uid
             require(uid not in found or found[uid]==a,'Conflicting Apple versions')
             objects[uid]=x
             found[uid]=a
@@ -132,7 +141,7 @@ def older(client,user,old):
         require(items,'No additional eligible photos found. Reconcile gaps and deferred videos.')
         selected={a['id'] for a in items}
         depth=min((depths[i] for i in found if i not in selected),default=total-end)
-        atomic(root/'selection.json',dict(settings=cfg,account=user,assets=items,reportedByApple=total,resumeDepth=max(0,depth)))
+        atomic(root/'selection.json',dict(settings=cfg,identity='CPLAsset',account=user,assets=items,reportedByApple=total,resumeDepth=max(0,depth)))
     print('Photos selected',len(items),min(x['created'][:10] for x in items),max(x['created'][:10] for x in items),sum(f['size'] for a in items for f in a['parts'].values()),'bytes',flush=True)
     return client,items,objects
 
