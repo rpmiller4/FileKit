@@ -44,6 +44,24 @@ Only sealed batches are sent. On an interrupted acquisition an unfinished batch 
 
 Offline checks use .tools/session/Scripts/python.exe -I Photos/archive_checks.py and the pilot tests in Photos/README.md.
 
+## Completion map and SQLite inventory
+
+Run Archive-Map.cmd and open the printed Completion.html path. Pick a day to see one square per item. Drag the history slider to replay checkpoints. Green 0/0 means the selection has no matching items that day. The selection can start and end mid-day. A reported library total cannot establish which days are empty across the library.
+
+Use these commands after building Release. Keep the database private. It includes filenames, dates, component hashes and storage paths.
+
+    dotnet run --project Photos -c Release --no-build -- archive map
+    dotnet run --project Photos -c Release --no-build -- archive manifest
+    dotnet run --project Photos -c Release --no-build -- archive publish
+
+The manifest command refreshes state/photos/library.sqlite from local inventory and receipts. Each verified group also refreshes the database. The day_completion view groups selected items by capture day. Live Photos count once. The optional state/photos/library-counts.local.json records dated estimates. Change the date and totals as the library grows. Earlier observations remain in reported_counts.
+
+    {"asOf":"2026-01-01","photos":100,"videos":15,"source":"user reported","hidden":"unknown","shared":"unknown","special":"unknown"}
+
+After a completed run and audit, publish creates a consistent SQLite snapshot under state/photos and stores it under FileKit-Photos/Manifests on Drive using its SHA-256 as the version. It checks the remote digest and reads the file back. Repeat publish after future changes. The local database is the working copy. Drive stores snapshots and has no live database writer. Keep the pilot and archive media folders, checkpoints and credentials separate. A snapshot supplies the inventory and locations, without media or login sessions.
+
+The test selection stays fixed at 1,000 items. The database can record multiple runs. Whole-library discovery, automatic reconciliation of changes and coverage of hidden, shared or special collections remain untested.
+
 ## Photo timeline
 
 Run Archive-Timeline.cmd or dotnet run --project Photos -c Release -- archive timeline. The console prints the path to Coverage.html in the private state folder. Open it in a browser. New archive runs also regenerate this offline snapshot after verified groups. Reload the page after a new checkpoint. The output contains capture dates and item numbers, so keep it private.

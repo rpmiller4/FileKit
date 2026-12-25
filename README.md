@@ -35,3 +35,4 @@ Run .\Setup-Photos.ps1 to inspect prerequisites. Use .\Setup-Photos.ps1 -Install
 Use icloudpd in its default copy mode only. Keep credentials and cookies outside the archive. Start with a small export containing a Live Photo, an edited image and a video. Check the originals and companion files before uploading. Each completed export needs a separate fixed source folder and unique destination with its own settings. Do not point FileKit at an actively changing download directory. A verified batch confirms the exported bytes only. Library-wide reconciliation and automatic batch scheduling are pending.
 See the [C# photo pilot](Photos/README.md) for the 100-photo copy, resume and full readback workflow.
 See the [1,000-item C# archive workflow](Photos/ARCHIVE.md) for progressive acquisition, metadata, content reuse and verification.
+Run Archive-Map.cmd to refresh the offline [completion map and SQLite inventory](Photos/ARCHIVE.md#completion-map-and-sqlite-inventory).

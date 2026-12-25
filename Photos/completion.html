@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FileKit · Completion map</title>
+<style>
+:root{color-scheme:dark;--ink:#eef5f4;--muted:#a5b5b6;--bg:#0d1216;--box:#151d22;--line:#2b383e;--done:#54d884;--waiting:#60a7ff;--progress:#bc92ff;--stalled:#ffd35a;--missing:#ff7077;--s:68px;--gap:5px}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+main{width:min(1190px,96%);margin:auto;padding:32px 1vw}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1.2px;font-weight:620}h2{font-size:18px;font-weight:600}small,.quiet,footer{color:var(--muted);font-size:13px}.brand{font-size:11px;font-weight:750;color:var(--done);letter-spacing:2.4px}.row,.filters,.legend{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.row{justify-content:space-between}.filters{gap:8px}button,input,select{font:inherit;color:inherit;max-width:100%;background:#11191d;border:1px solid var(--line);border-radius:7px;padding:7px 10px}button,select,input[type=range]{cursor:pointer}button:hover{border-color:var(--done)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid white;outline-offset:2px}section{padding:22px;border-radius:15px;background:var(--box);border:1px solid var(--line);margin:18px 0}.big{font-size:24px;letter-spacing:-.5px;font-weight:650}.green{color:var(--done)}#workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,.92fr);gap:22px}#workspace.wide{grid-template-columns:minmax(0,1fr)}#map{display:flex;flex-direction:column;gap:14px;margin:16px 0;overflow:auto;padding:4px}.strip{display:flex;gap:var(--gap);align-items:flex-end}.week{display:grid;grid-template-rows:21px repeat(7,var(--s));gap:var(--gap);width:var(--s);flex:none}.axis span,.week label{font-size:11px;white-space:nowrap;color:var(--muted)}.week span{align-self:center}.day span{color:inherit;font-weight:500}.axis{width:29px}.day,.empty{position:relative;background:#0b1114;border:0;border-radius:5px;min-width:0;padding:0;text-align:center;line-height:1.2}.day{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;font-size:12px;box-shadow:inset 0 0 0 1px #ffffff12}.day b{font-size:13px}.day[aria-pressed=true]{outline:2px solid white;outline-offset:1px}.day:hover{outline:2px solid #d4e8e5}.day i{position:absolute;bottom:3px;right:3px;width:7px;height:7px;border-radius:2px}.empty{background:repeating-linear-gradient(135deg,#253037,#253037 2px,transparent 2px,transparent 5px)}.out{visibility:hidden}.legend{font-size:12px;color:#bfcaca;gap:7px 13px}.legend i,.scale i{display:inline-block;width:11px;height:11px;background:var(--color);border-radius:2px;vertical-align:middle;margin-right:4px}.scale{color:var(--muted);font-size:12px}.box{background:#10171b;border:1px solid var(--line);padding:17px;border-radius:11px;min-width:0}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(16px,1fr));gap:5px;margin:16px 0}.item{padding:0;aspect-ratio:1;border-radius:3px;background:var(--color);border:none}.item.waiting{background:#172739;border:1px solid var(--waiting)}.item:hover,.item[aria-pressed=true]{outline:2px solid white;outline-offset:1px}#info{border-top:1px solid var(--line);padding-top:12px}.note{font-size:12px;color:var(--muted);margin:9px 0}.segment{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}input[type=range]{width:100%;accent-color:var(--done);padding:0;margin:15px 0}.nowrap{white-space:nowrap}.calendar{min-width:0}.meta{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.meta small{display:block}.compact .day{border-radius:3px}.compact .day i{width:5px;height:5px;right:1px;bottom:1px}.compact .week label{font-size:10px}.compact .axis span:nth-child(odd){visibility:hidden}#library{margin-top:14px}#itemTitle{font-size:17px;font-weight:600}a{color:var(--done)}.item[hidden]{display:none}
+@media(max-width:850px){#workspace{grid-template-columns:minmax(0,1fr)}section{padding:14px}.box{padding:12px}.filters{font-size:13px}.filters input{width:133px}.tiles{grid-template-columns:repeat(auto-fill,minmax(22px,1fr))}.day{font-size:10px}main{padding-top:16px}}
+</style></head><body><main>
+<div class="row"><div class="brand">FILEKIT &nbsp; / &nbsp; PHOTO ARCHIVE</div><small id="stamp"></small></div>
+<div class="row"><h1>Completion map</h1><div class="filters"><select id="kind" aria-label="Media type"><option>All media</option><option>Photo</option><option>Live Photo</option><option>Video</option></select><button id="all">All dates</button></div></div>
+<div id="library" class="quiet"></div>
+<section>
+<div class="row"><div><div class="big" id="count"></div><p class="quiet" id="range"></p></div>
+<div class="filters"><input type="date" id="from" aria-label="First day"><span>to</span><input type="date" id="to" aria-label="Last day"><select id="scale" aria-label="Day cell size"><option value="auto">Auto size</option><option value="15">Compact</option><option value="38">Dates</option><option value="68">Counts</option></select></div></div>
+<div class="segment" id="workspace">
+<div class="calendar">
+<div class="row"><h2>Captured</h2><div class="scale" id="key"></div></div>
+<div id="map"></div>
+<div class="legend" id="legend"></div>
+<p class="note">Green intensity shows the share verified. Each corner marks the highest-priority outstanding state. Select any day for its individual items.</p>
+</div>
+<div class="box"><div class="row"><h2 id="picked"></h2><span class="filters"><button id="prev" aria-label="Previous day">←</button><button id="next" aria-label="Next day">→</button></span></div>
+<div id="dayCount" class="green big"></div><p class="quiet" id="mix"></p><div class="tiles" id="tiles"></div>
+<div id="info" aria-live="polite"></div></div></div>
+<div class="segment">
+<div class="row"><label for="replay">Replay archive progress</label><strong id="moment"></strong></div>
+<input type="range" id="replay" min="0" step="1">
+<div class="row"><small id="progress"></small><button id="latest">Latest checkpoint</button></div>
+</div></section>
+<footer>One square per day, Monday through Sunday. A green 0/0 means no matching items in this selection. The edges may cover partial days. Dates outside the selection are unassessed. Times on the calendar use the captured date in the export. Checkpoints use this device’s clock. Activity and delays are recorded by batch. A receipt records successful verification at that time.</footer>
+</main>
+<script>
+const rows=/*DATA*/[],events=/*EVENTS*/{},counts=/*COUNTS*/null,stamp=/*STAMP*/0;
+const $=id=>document.getElementById(id),number=x=>x.toLocaleString('en-US'),iso=x=>new Date(x).toISOString().slice(0,10),day=86400000;
+const human=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+const dateText=(s,style)=>new Date(s+'T00:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...style});
+const sorted=rows.map(x=>x.date.slice(0,10)).sort(),first=sorted[0],last=sorted.at(-1);
+const label={done:'Verified',waiting:'Waiting',progress:'In progress',stalled:'Stalled',missing:'Missing'};
+const palette=p=>'rgb('+[12+Math.round(65*p),23+Math.round(187*p),25+Math.round(99*p)].join(',')+')';
+$('key').innerHTML='0% &nbsp;'+[0,.25,.5,.75,1].map(p=>'<i style="--color:'+palette(p)+'"></i>').join('')+'100%';
+$('legend').innerHTML=Object.keys(label).map(k=>'<span><i style="--color:var(--'+k+')"></i>'+label[k]+'</span>').join('');
+$('stamp').textContent='Snapshot · '+human(stamp);
+$('library').textContent=number(rows.length)+' inventory items'+(counts?'  ·  Reported '+counts.asOf+'  ·  '+number(counts.photos)+' photos + '+number(counts.videos)+' videos = '+number(counts.photos+counts.videos)+' items  ·  Hidden, shared and special coverage unknown':'');
+const slider=$('replay'),historyByPart=new Map(),times=new Set([stamp]);
+for(let [b,list] of Object.entries(events))for(let [t,s,n] of list){
+ times.add(t);for(let j=0;j<n;j++){let part=Number(b)+j;if(!historyByPart.has(part))historyByPart.set(part,[]);historyByPart.get(part).push([t,s])}
+}
+for(let seq of historyByPart.values())seq.sort((a,b)=>a[0]-b[0]);
+for(let x of rows)if(x.verified)times.add(x.verified);
+const timeline=[0,...[...times].sort((a,b)=>a-b).filter((v,i,a)=>i===a.length-1||a[i+1]-v>1000)];
+slider.max=timeline.length-1;slider.value=slider.max;
+let picked=last,selected=0,groups=new Map(),clock=stamp;
+function status(x){
+ const seq=historyByPart.get(Number(x.batch?.slice(5)))||[];
+ let e=seq.findLast(v=>v[0]<=clock);
+ if((x.missing&&clock===stamp)||(e?.[1]==='missing'&&(!x.verified||e[0]>x.verified)))return 'missing';
+ if(x.verified&&x.verified<=clock)return 'done';
+ return e?e[1]:'waiting'
+}
+function squares(a){let out={done:0,waiting:0,progress:0,stalled:0,missing:0};for(let r of a)out[status(r)]++;return out}
+function choose(k){
+ picked=k;selected=0;
+ for(let b of document.querySelectorAll('.day'))b.setAttribute('aria-pressed',b.dataset.date===picked);
+ detail()
+}
+function detail(){
+ const list=groups.get(picked)||[],s=squares(list);
+ $('picked').textContent=dateText(picked,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+ $('dayCount').textContent=s.done+' / '+list.length+' verified';
+ $('mix').textContent=Object.keys(label).filter(k=>s[k]).map(k=>s[k]+' '+label[k].toLowerCase()).join(' · ')||'No matches in the selection';
+ $('prev').disabled=picked<=$('from').value;$('next').disabled=picked>=$('to').value;
+ $('tiles').replaceChildren();$('info').replaceChildren();
+ function show(x){
+ let v=status(x);
+ for(let b of $('tiles').children)b.setAttribute('aria-pressed',Number(b.dataset.n)===x.n);
+ selected=x.n;
+ $('info').innerHTML='<div class="row"><span id="itemTitle">#'+x.n+' · '+x.kind+'</span><b style="color:var(--'+v+')">'+label[v]+'</b></div><div class="meta"><div><small>Captured</small>'+x.date.slice(11)+'</div><div><small>Media</small>'+(x.bytes/1e6).toFixed(2)+' MB</div><div><small>Archive</small>'+(x.batch||'Waiting')+'</div><div><small>Versions</small>Original'+(x.edited?' + edit':'')+(x.motionEdit?' + edited clip':'')+'</div></div><p class="note">'+(v==='done'?'Drive checked '+human(x.verified):'No current receipt at this checkpoint')+'</p>'
+ }
+ for(let x of list){let b=document.createElement('button'),s=status(x);b.className='item '+s;b.dataset.n=x.n;b.style.setProperty('--color','var(--'+s+')');b.setAttribute('aria-label','#'+x.n+' '+x.kind+' '+label[s]);b.onclick=b.onfocus=()=>show(x);$('tiles').append(b)}
+ if(list.length)show(list.find(x=>x.n===selected)||list[0])
+}
+function draw(){
+ let lo=$('from').value||first,hi=$('to').value||last;
+ if(lo<first)lo=first;if(hi>last)hi=last;
+ if(lo>hi){lo=first;hi=last}
+ $('from').value=lo;$('to').value=hi;
+ if(picked<lo||picked>hi)picked=hi;
+ clock=timeline[+slider.value];
+ const active=rows.filter(x=>x.date.slice(0,10)>=lo&&x.date.slice(0,10)<=hi&&($('kind').selectedIndex===0||x.kind===$('kind').value));
+ groups=new Map();
+ for(let x of active){let k=x.date.slice(0,10);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x)}
+ for(let group of groups.values())group.sort((a,b)=>a.date.localeCompare(b.date));
+ const d0=Date.parse(lo),d1=Date.parse(hi),mon=d0-((new Date(d0).getUTCDay()+6)%7)*day,weekCount=Math.ceil((d1-mon+day)/(day*7));
+ const s=squares(active);
+ $('count').innerHTML='<span class="green">'+number(s.done)+'</span> / '+number(active.length)+' verified';
+ $('range').textContent=number(1+(d1-d0)/day)+' days · '+lo+' – '+hi;
+ $('moment').textContent=clock?human(clock):'Before first event';
+ $('progress').textContent=number(squares(rows).done)+' of '+number(rows.length)+' verified across selection';
+ const chart=$('map');chart.replaceChildren();
+ $('workspace').classList.toggle('wide',weekCount>9);
+ let width=chart.clientWidth-42;
+ let size=$('scale').value==='auto'?Math.max(14,Math.min(68,Math.floor(width/weekCount)-5)):Number($('scale').value);
+ let gap=size<26?3:5,capacity=Math.max(1,Math.floor(width/(size+gap)));
+ chart.style.setProperty('--s',size+'px');chart.style.setProperty('--gap',gap+'px');chart.classList.toggle('compact',size<25);
+ let strip,prevMonth='',lastLabel=-99;
+ for(let w=0;w<weekCount;w++){
+ if(w%capacity===0){
+ strip=document.createElement('div');strip.className='strip';chart.append(strip);
+ let header=document.createElement('div');header.className='week axis';header.innerHTML='<span></span>'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>'<span>'+x+'</span>').join('');strip.append(header);
+ prevMonth='';lastLabel=-99
+ }
+ let col=document.createElement('div');col.className='week';strip.append(col);
+ const start=iso(mon+w*day*7),month=start.slice(0,7);
+ let l=document.createElement('label');
+ if(month!==prevMonth&&(w-lastLabel)*(size+gap)>52){
+ l.textContent=dateText(start,{month:'short',year:'2-digit'});prevMonth=month;lastLabel=w
+ }
+ col.append(l);
+ for(let j=0;j<7;j++){
+ let k=iso(mon+(7*w+j)*day);
+ if(k<lo||k>hi){let pad=document.createElement('div');pad.className='out';col.append(pad);continue}
+ let list=groups.get(k)||[],t=squares(list),ratio=list.length?t.done/list.length:1;
+ let b=document.createElement('button');b.className='day';b.dataset.date=k;b.setAttribute('aria-pressed',k===picked);
+ b.style.background=palette(ratio);b.style.color=ratio>.57?'#061a10':'#f0f7f9';
+ let hint=k+' · '+t.done+'/'+list.length+' verified · '+Object.keys(t).filter(v=>v!=='done'&&t[v]).map(v=>t[v]+' '+v).join(', ');
+ b.title=hint;b.setAttribute('aria-label',hint);
+ if(size>=28)b.innerHTML='<b>'+Number(k.slice(8))+'</b>';
+ if(size>=53)b.innerHTML+='<span style="font-size:'+(list.length>99?10:12)+'px">'+t.done+'/'+list.length+'</span>';
+ let outstanding=['missing','stalled','progress','waiting'].find(v=>t[v]);
+ if(outstanding)b.innerHTML+='<i style="background:var(--'+outstanding+')"></i>';
+ b.onclick=()=>choose(k);col.append(b)
+ }
+ }
+ detail()
+}
+function reset(){for(let id of ['from','to']){$(id).min=first;$(id).max=last;$(id).value=id==='from'?first:last}draw()}
+$('prev').onclick=()=>choose(iso(Date.parse(picked)-day));$('next').onclick=()=>choose(iso(Date.parse(picked)+day));
+$('latest').onclick=()=>{slider.value=slider.max;draw()};
+$('all').onclick=reset;slider.oninput=draw;
+for(let id of ['from','to','scale','kind'])$(id).onchange=draw;
+window.onresize=draw;reset();
+</script></body></html>

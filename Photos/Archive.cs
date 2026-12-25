@@ -35,6 +35,7 @@ class Archive
             var psi = new ProcessStartInfo("rclone") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = root };
             foreach (var a in args.Concat(new[] { "--timeout", cfg.timeoutSeconds + "s", "--contimeout", "20s", "--retries", "1", "--low-level-retries", "2", "--stats", "15s", "--stats-one-line", "--stats-log-level", "NOTICE", "--transfers", transfers.ToString(), "--checkers", Math.Max(2, transfers).ToString() }))
                 psi.ArgumentList.Add(a);
+            if (phase is "copy" or "readback") Log(phase=="copy"?"sending":"checking",batch,0,0,"ok");
             var timer = Stopwatch.StartNew();
             using var proc = Process.Start(psi)!;
             var stdout = proc.StandardOutput.ReadToEndAsync();
@@ -83,7 +84,14 @@ class Archive
     }
     public void Execute(string command)
     {
-        if (command == "timeline") { Coverage.Write(home, root); return; }
+        if (command is "manifest" or "publish")
+        {
+            List<string> args = ["-I", Path.Combine(home, "Photos/manifest.py")];
+            if (command == "publish") args.Add("--publish");
+            Run(python, args, root);
+            return;
+        }
+        if (command is "timeline" or "map") { Coverage.Write(home, root); return; }
         if (command == "audit") { Run(python, ["-I", Path.Combine(home, "Photos/audit.py")], root); return; }
         if (command == "status") { Run(python, ["-I", Path.Combine(home, "Photos/events.py"), root], root); return; }
         bool verify = command == "verify";
@@ -154,6 +162,8 @@ class Archive
             var newlyMissing = missing.Length > 0;
             if (newlyMissing)
             {
+                if(verify) foreach(var path in missing)
+                    Log("missing",int.Parse(path.Split('/')[0].Split('-')[1]),0,0,"missing");
                 Require(!verify, "Incomplete archive");
                 for (int retry = 0; missing.Length > 0; retry++)
                 {
@@ -191,6 +201,7 @@ class Archive
             else { prior += count; priorBytes += bytes; }
             done += count;
             total += bytes;
+            Run(python, ["-I", Path.Combine(home, "Photos/manifest.py")], root);
             try { Coverage.Write(home, root); }
             catch (IOException) { Console.WriteLine("Timeline update deferred. Run archive timeline when ready."); }
             var timing = DateTimeOffset.UtcNow;

@@ -9,6 +9,34 @@ source=pathlib.Path(__file__).parent
 m=runpy.run_path(str(source/'stage.py'))
 globals_=m['event'].__globals__
 class Tests(unittest.TestCase):
+    def test_manifest_resume(self):
+        import sqlite3,json
+        api=runpy.run_path(str(source/'manifest.py'))
+        with tempfile.TemporaryDirectory() as temp, closing(sqlite3.connect(':memory:')) as db:
+            root=pathlib.Path(temp)
+            api['inventory'].__globals__['state']=root
+            db.executescript(api['schema'])
+            cfg=dict(destination='test:FileKit-Photos/New',pilot='test:FileKit-Photos/Old')
+            pilot=api['bucket'](cfg['pilot'])
+            pilot.mkdir()
+            (pilot/'complete-1.json').write_text('{"Files":{}}')
+            item=dict(id='asset',created='2026-01-01',filename='test.jpg',video=False,parts={})
+            (root/'selection.json').write_text(json.dumps(dict(assets=[item],account='test',settings=cfg)))
+            files={'test.jpg':dict(Size=20,Sha256='a'*64)}
+            entry=dict(size=20,sha256='a'*64,name='test.jpg',member=None,
+                       path=cfg['destination']+'/part-001/test.jpg')
+            (root/'part-001.json').write_text(json.dumps(dict(files=files,assets=[dict(item,files=dict(original=entry))])))
+            self.assertFalse(api['inventory'](db,root,cfg))
+            receipt=root/'part-001.checked.json'
+            receipt.write_text(json.dumps(dict(Files=files,CheckedUtc='2026-01-02')))
+            for _ in range(2):
+                self.assertTrue(api['inventory'](db,root,cfg))
+                api['health'](db)
+                for table in ('components','inventory','receipts','assets','payloads','objects'):
+                    self.assertEqual(db.execute('SELECT count(*) FROM '+table).fetchone(),(1,))
+            receipt.write_text('{"Files":{}}')
+            with self.assertRaisesRegex(ValueError,'Receipt mismatch'):
+                api['inventory'](db,root,cfg)
     def test_governor(self):
         g=m['Governor']()
         self.assertEqual(g.adjust(True,1,9),9)
