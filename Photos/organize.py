@@ -1,5 +1,5 @@
 """Additive year/month export from published snapshots, preferring verified local bytes."""
-import calendar, contextlib, datetime, hashlib, json, os, re, runpy, shutil, sqlite3, subprocess, sys, time, uuid, zipfile
+import calendar, contextlib, datetime, hashlib, json, os, re, runpy, shutil, sqlite3, sys, time, uuid, zipfile
 from pathlib import Path
 home=Path(__file__).resolve().parents[1]
 b=runpy.run_path(str(home/'Photos/buffer.py'))
@@ -11,16 +11,9 @@ cache=state/'by-date'
 tree=cache/'files'
 dbfile=cache/'organized.sqlite'
 
+pace=runpy.run_path(str(home/'Photos/organizer_pace.py'))['Pace'](cfg,cache/'pace.sqlite')
 def drive(*args):
-    check(args[0] in ('lsjson','mkdir','copy','copyto','check','cat'),'Unexpected operation')
-    cmd=['rclone',*map(str,args),'--transfers',str(cfg['transfers']),'--checkers','2',
-         '--tpslimit',str(cfg['transactionsPerSecond']),'--tpslimit-burst','2','--timeout','90s',
-         '--retries','3','--low-level-retries','4','--retries-sleep','10s']
-    p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    if p.returncode:
-        reason=next((x for x in ('rateLimitExceeded','429','invalid_grant','timeout','not found','differences found','quotaExceeded') if x in p.stderr.decode(errors='ignore')),str(p.returncode))
-        raise RuntimeError(f'Drive {args[0]} failed ({reason})')
-    return p.stdout
+    return pace.run(*args)
 
 def relative(row):
     date=datetime.date.fromisoformat(row['captured'][:10])
@@ -182,15 +175,17 @@ def organize(c,run,rows):
         check(shutil.disk_usage(cache).free>cfg['reserveGiB']*2**30+sum(r['bytes'] for r in group)+sum({r['package']:r['package_size'] for r in group}.values()),'Space reserve')
         print(run,tag,'starting',len(group),'files',flush=True)
         extract(group)
+        print('Organizer rate',pace.workers,'transfers',pace.tps,'TPS',flush=True)
         send(group)
         with c:c.executemany("insert into organized values(?,?,?,?,?,?,?,?,?,datetime('now'))",pending)
+        pace.batch_ok()
         print(run,tag,'readback verified',len(group),'files',flush=True)
     publish(c,run)
     return True
 
 def main():
     import msvcrt
-    check(dest==base.split(':')[0]+':Photos' and 1<=cfg['transfers']<=4 and 1<=cfg['transactionsPerSecond']<=8 and cfg['reserveGiB']>=50,'Check settings')
+    check(dest==base.split(':')[0]+':Photos' and cfg['reserveGiB']>=50,'Check settings')
     tree.mkdir(parents=True,exist_ok=True)
     with (cache/'worker.lock').open('a+b') as lock,contextlib.closing(sqlite3.connect(dbfile,timeout=30)) as c:
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)

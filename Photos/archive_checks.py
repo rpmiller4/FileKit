@@ -82,6 +82,41 @@ class Tests(unittest.TestCase):
                 self.assertEqual(db.execute('select count(*) from organized').fetchone()[0],1)
                 with self.assertRaises(ValueError):work(db,'run',[dict(row,sha256='different')])
 
+    def test_adaptive_organizer(self):
+        import json,sqlite3
+        from unittest.mock import Mock
+        mod=runpy.run_path(str(source/'organizer_pace.py'))
+        config=json.loads((source.parent/'organize.settings.json').read_text())
+        ok=SimpleNamespace(returncode=0,stdout=b'OK',stderr=b'')
+        limit=SimpleNamespace(returncode=1,stdout=b'',stderr=b'HTTP 429 Too Many Requests Retry-After: 45')
+        with tempfile.TemporaryDirectory() as tmp:
+            path=pathlib.Path(tmp)/'pace.sqlite'
+            pace=mod['Pace'](config,path)
+            run=Mock(side_effect=[limit,ok])
+            with patch.object(mod['subprocess'],'run',run),patch.object(mod['time'],'sleep') as sleep,patch.object(mod['time'],'time',return_value=1000):
+                self.assertEqual(pace.run('check'),b'OK')
+                self.assertGreater(sleep.call_args.args[0],44)
+                self.assertEqual((pace.workers,pace.tps),(2,3))
+                cmd=run.call_args.args[0]
+                self.assertEqual(cmd[cmd.index('--checkers')+1],'2')
+            pace.batch_ok()
+            pace.batch_ok()
+            self.assertEqual(2,pace.workers)
+            pace.batch_ok()
+            self.assertEqual((pace.workers,pace.tps),(3,4))
+            for _ in range(30):pace.batch_ok()
+            self.assertEqual((pace.workers,pace.tps),(6,8))
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute('select status from operations order by rowid').fetchall(),[('throttle',),('ok',)])
+            recovered=SimpleNamespace(returncode=0,stdout=b'OK',stderr=b'Error 403 userRateLimitExceeded')
+            with patch.object(mod['subprocess'],'run',return_value=recovered) as proc:
+                self.assertEqual(pace.run('lsjson'),b'OK')
+                self.assertEqual(proc.call_count,1)
+                self.assertEqual((pace.workers,pace.tps),(3,4))
+            self.assertEqual(mod['classify'](b'storageQuotaExceeded')[0],'access-or-quota')
+            self.assertEqual(mod['classify'](b'i/o timeout')[0],'transient')
+            with self.assertRaises(ValueError):pace.run('copy','a','b')
+
     def test_date_rates(self):
         rates=runpy.run_path(str(source/'dashboard.py'))['rates']
         self.assertIsNone(rates([],100))

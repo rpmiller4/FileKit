@@ -1,6 +1,6 @@
 """Read-only metrics for the by-date collection and staging pipeline."""
 from collections import Counter
-import re
+import re, time
 
 def busy(path):
     import msvcrt
@@ -77,6 +77,17 @@ def organizer(state,connect,folder,bar,color):
         lines.append(f'  {per_min:.1f} files/min   {mbps:.2f} MB/s   Published backlog ~{hours:.1f}h ({label})')
     elif files<total:lines.append('  ETA pending a complete timed readback' if running else '  ETA suspended while organizer is idle')
     else:lines.append('  All currently published files verified')
+    pacing=root/'pace.sqlite'
+    if pacing.exists() and running:
+        with connect(pacing) as db:
+            if db.execute("select 1 from sqlite_master where name='operations'").fetchone():
+                latest=db.execute('select next_workers,next_tps,resume_at from operations order by rowid desc limit 1').fetchone()
+                limits=db.execute("select count(*) from operations where status='throttle' and at>=?",(log.stat().st_ctime if log else 0,)).fetchone()[0]
+                if latest:
+                    workers,tps,resume=latest
+                    delay=max(0,int(resume-time.time()+0.99))
+                    wait=f'   Backoff {delay}s' if delay else ''
+                    lines.append(color(93 if delay else 96,f'  Organizer   {workers} transfers   {tps} HTTP/s cap   {limits} throttled ops'+wait))
     detail=['  Capture month    Items verified / published']
     for month in sorted(months):
         detail.append(bar(month,done.get(month,0),months[month],92 if done.get(month)==months[month] else 96))

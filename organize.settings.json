@@ -1,7 +1,11 @@
 {
   "destination": "gdrive:Photos",
-  "transfers": 2,
-  "transactionsPerSecond": 3,
+  "transfers": 4,
+  "transactionsPerSecond": 6,
+  "maxTransfers": 6,
+  "maxTransactionsPerSecond": 8,
+  "maxAttempts": 5,
+  "cleanBatchesToIncrease": 2,
   "reserveGiB": 150,
   "stageAhead": 1
 }
