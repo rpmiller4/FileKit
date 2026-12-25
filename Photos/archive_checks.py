@@ -9,6 +9,29 @@ source=pathlib.Path(__file__).parent
 m=runpy.run_path(str(source/'stage.py'))
 globals_=m['event'].__globals__
 class Tests(unittest.TestCase):
+    def test_recover_only_proven_damage(self):
+        import hashlib,zipfile
+        api=runpy.run_path(str(source/'recover_part.py'))
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            path=root/'part-001.zip'
+            data=b'original clip bytes'
+            with zipfile.ZipFile(path,'x') as z:z.writestr('clip.mov',data)
+            good=api['record'](path)
+            meta=dict(member='clip.mov',size=len(data),sha256=hashlib.sha256(data).hexdigest())
+            part=dict(files={path.name:good},assets=[dict(id='one',files=dict(motion=meta))])
+            path.write_bytes(path.read_bytes().replace(data,b'x'*len(data)))
+            bad=api['record'](path)
+            row=dict(Path=path.name,ID='obj',Size=bad['Size'],Hashes=dict(sha256=bad['Sha256']))
+            compare=api['compare']
+            self.assertEqual(compare([row],part['files'],[(path.name,bad)]),row)
+            with self.assertRaises(ValueError):compare([row],part['files'],[])
+            with self.assertRaises(ValueError):compare([row,row],part['files'],[(path.name,bad)])
+            with self.assertRaises(ValueError):api['rebuild'](path,root/'wrong',part,lambda *_:b'changed')
+            api['rebuild'](path,root/'fixed',part,lambda *_:data)
+            self.assertEqual(api['record'](root/'fixed'),good)
+            self.assertEqual(api['record'](path),bad)
+
     def test_organizer(self):
         api=runpy.run_path(str(source/'organize.py'))
         make=api['relative']
@@ -239,6 +262,25 @@ class Tests(unittest.TestCase):
         self.assertFalse(candidate(refs,dict(ids,original=set())))
         refs['editedMotion']['format']='com.apple.quicktime-movie'
         self.assertFalse(candidate(refs,ids))
+        bounce=runpy.run_path(str(source/'audit.py'))['bounce_candidate']
+        self.assertFalse(bounce(refs,ids))
+        self.assertTrue(bounce(refs,dict(ids,edited=set())))
+        self.assertFalse(bounce(refs,dict(ids,edited=set(),motion={'other'})))
+
+    def test_bounce_motion(self):
+        import subprocess
+        code="""import runpy
+check=runpy.run_path('Photos/check_rendition.py')['bounce_frames']
+frames=[bytes([i,150+i]*32) for i in range(7)]
+loop=frames+frames[-2:0:-1]
+check(frames[0],frames,loop)
+for original,edit in [(frames,loop[:-1]),(frames,frames*2),(frames,frames[:1]*12),([bytes(64)],loop)]:
+    try:check(frames[0],original,edit)
+    except ValueError:continue
+    raise AssertionError('Accepted invalid sequence')
+"""
+        subprocess.run([str(source.parent/'.tools/restore/Scripts/python.exe'),'-I','-c',code],
+                       cwd=source.parent,check=True)
 
     def test_photo_priority_resume_and_tail(self):
         import sqlite3,json

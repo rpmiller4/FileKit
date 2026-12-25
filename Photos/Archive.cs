@@ -32,7 +32,17 @@ class Archive
             Require(i>after || File.Exists(marker),"Prior volume missing");
             if(File.Exists(marker)) continue;
             Console.WriteLine($"Starting {volume.cfg.destination}");
-            if(!Directory.EnumerateFiles(volume.root,"complete-*.json").Any()) volume.Execute("run");
+            if(!Directory.EnumerateFiles(volume.root,"complete-*.json").Any())
+            {
+                try { volume.Execute("run"); }
+                catch (InvalidDataException ex) when (File.Exists(Path.Combine(volume.root,"staged.json")) &&
+                    (ex.Message==Mismatch || ex.Message.StartsWith("Changed local package ",StringComparison.Ordinal)))
+                {
+                    using (File.Open(Path.Combine(volume.root,"drive.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None))
+                        Run(volume.python, ["-I","-u",Path.Combine(home,"Photos/recover_part.py")],volume.root);
+                    volume.Execute("run");
+                }
+            }
             volume.Execute("publish");
             Require(File.Exists(marker),"Missing manifest receipt");
             var plan=Read<JsonElement>(Path.Combine(volume.root,"selection.json"));
@@ -115,9 +125,10 @@ class Archive
         var rows = JsonSerializer.Deserialize<Row[]>(Cloud("listing", batch, 0, "lsjson", dest, "-R", "--fast-list", "--files-only", "--hash", "--hash-type", "sha256"))!;
         return rows.ToDictionary(r => r.Path, r => new Entry(r.Size, r.Hashes?.GetValueOrDefault("sha256") ?? ""), StringComparer.OrdinalIgnoreCase);
     }
+    const string Mismatch="Unexpected, missing, unhashed or conflicting Drive file";
     static void Match(Dictionary<string, Entry> expected, Dictionary<string, Entry> actual, bool partial = false)
     {
-        Require(actual.All(kv => expected.GetValueOrDefault(kv.Key) == kv.Value) && (partial || actual.Count == expected.Count), "Unexpected, missing, unhashed or conflicting Drive file");
+        Require(actual.All(kv => expected.GetValueOrDefault(kv.Key) == kv.Value) && (partial || actual.Count == expected.Count), Mismatch);
     }
     Dictionary<string, Part> Inventory()
     {

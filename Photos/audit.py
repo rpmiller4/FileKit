@@ -42,7 +42,15 @@ def rendition_candidate(refs,ids):
             and not keys('editedMotion')
             and len(keys('original'))==1 and keys('original')==keys('edited')==keys('motion'))
 
-def verify_rendition(refs):
+def bounce_candidate(refs,ids):
+    if not {'original','motion','edited','editedMotion'} <= refs.keys():return False
+    def keys(k):return ids[refs[k]['sha256']]
+    return (refs['editedMotion'].get('format')=='com.apple.quicktime-movie'
+            and refs['edited'].get('format')=='public.jpeg'
+            and not keys('editedMotion') and not keys('edited')
+            and len(keys('motion'))==1 and keys('motion')<=keys('original'))
+
+def verify_rendition(refs,bounce=False):
     prefix=settings['destination']+'/'
     entries={}
     for k in ('edited','motion','editedMotion'):
@@ -50,7 +58,9 @@ def verify_rendition(refs):
         if not entry['path'].startswith(prefix):return None
         entries[k]=dict(entry,relative=entry['path'][len(prefix):])
     try:
-        p=subprocess.run([str(home/'.tools/restore/Scripts/python.exe'),'-I',str(home/'Photos/check_rendition.py')],
+        cmd=[str(home/'.tools/restore/Scripts/python.exe'),'-I',str(home/'Photos/check_rendition.py')]
+        if bounce:cmd.append('--bounce')
+        p=subprocess.run(cmd,
                          input=json.dumps(entries),capture_output=True,text=True,cwd=root,timeout=60,check=True)
         return json.loads(p.stdout)
     except (OSError,subprocess.SubprocessError,ValueError):return None
@@ -124,6 +134,9 @@ def audit(partial=False):
                         counts[role+'Paired']+=1
                     elif role=='editedMotion' and rendition_candidate(refs,identifiers) and (proof:=verify_rendition(refs)):
                         counts['unpairedMp4Renditions']+=1
+                        renditions.append(dict(asset=asset['id'],sha256=refs[role]['sha256'],**proof))
+                    elif role=='editedMotion' and bounce_candidate(refs,identifiers) and (proof:=verify_rendition(refs,True)):
+                        counts['unpairedBounceRenditions']+=1
                         renditions.append(dict(asset=asset['id'],sha256=refs[role]['sha256'],**proof))
                     else: review.append([idx+1,role,asset['filename']])
             ensure(names==set(z.namelist()) and len(names)==len(z.namelist()),'Uncatalogued or duplicate member')
