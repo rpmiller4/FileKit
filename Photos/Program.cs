@@ -5,6 +5,12 @@ try
     if (action == "selftest") { Fixture.Test(); return 0; }
     Require(action is "run" or "next" or "verify" or "status" or "archive", "Use run, next, status, verify or selftest.");
     var home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+    if (action=="archive" && args.Length==2 && args[1].StartsWith("replica-"))
+    {
+        if (args[1]=="replica-test") Replica.Test(Path.Combine(home,"state/photos/tests"));
+        else Replica.Execute(home,args[1]);
+        return 0;
+    }
     if (action == "archive" && args.ElementAtOrDefault(1) == "extract")
     {
         Require(args.Length == 3 && int.TryParse(args[2],out _), "Use archive extract ITEM_NUMBER");

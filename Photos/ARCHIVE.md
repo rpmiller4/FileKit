@@ -62,6 +62,21 @@ After a completed run and audit, publish creates a consistent SQLite snapshot un
 
 The test selection stays fixed at 1,000 items. The database can record multiple runs. Whole-library discovery, automatic reconciliation of changes and coverage of hidden, shared or special collections remain untested.
 
+## Optional Dropbox replica
+
+Use replica.settings.json to choose a Dropbox remote and a snapshot. The default "only" requires a single local FileKit snapshot. With several snapshots set snapshot to the chosen 64-character SHA-256. Keep the original archive settings and receipts. This workflow covers the configured archive, its pilot and one published manifest.
+
+    dotnet run --project Photos -c Release -- archive replica-plan
+    dotnet run --project Photos -c Release -- archive replica-test
+
+The plan reads local receipts and the manifest. The test uses synthetic files on disk. Neither command opens a cloud connection. For a real copy, configure a Dropbox remote named dropbox in rclone and run this separately when ready.
+
+    dotnet run --project Photos -c Release -- archive replica-copy
+
+Keep the computer online during the relay. FileKit checks the Drive hashes, reads back existing target files, then streams missing objects through rclone. It reads the Dropbox objects back for SHA-256 verification and saves a local receipt. Allow roughly one archive download plus one upload and a further archive download for verification on an empty destination. Resume with the same command. Interrupted files may restart. Conflicts stop the operation. No sync, deletion or extraction is involved.
+
+The replica preserves the packed layout, embedded metadata, Live Photo companions, XMP and original Drive references in SQLite. Cloud upload dates can differ. When locating media on Dropbox, replace the source remote prefix with the target remote. Automatic restore from Dropbox is outside this command.
+
 ## Photo timeline
 
 Run Archive-Timeline.cmd or dotnet run --project Photos -c Release -- archive timeline. The console prints the path to Coverage.html in the private state folder. Open it in a browser. New archive runs also regenerate this offline snapshot after verified groups. Reload the page after a new checkpoint. The output contains capture dates and item numbers, so keep it private.
