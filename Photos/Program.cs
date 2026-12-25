@@ -5,6 +5,20 @@ try
     if (action == "selftest") { Fixture.Test(); return 0; }
     Require(action is "run" or "next" or "verify" or "status" or "archive", "Use run, next, status, verify or selftest.");
     var home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+    Environment.SetEnvironmentVariable("FILEKIT_VOLUME",null);
+    if (action=="archive" && args.Length>=2 && args[1]=="photos")
+    {
+        Require(args.Length==2 || (args.Length==4 && args[2]=="--after" && int.TryParse(args[3],out int prior) && prior is >=1 and <=999),"Use archive photos [--after NUMBER]");
+        Archive.PhotosFirst(home,args.Length==4 ? int.Parse(args[3]) : 0);
+        return 0;
+    }
+    if(action=="archive" && args.Length>=3 && args[1]=="volume")
+    {
+        Require(int.TryParse(args[2],out var volume) && volume is >=1 and <=999,"Use archive volume NUMBER [status|run|send|verify|map|publish]");
+        Environment.SetEnvironmentVariable("FILEKIT_VOLUME",volume.ToString());
+        args=["archive",..args.Skip(3)];
+        Require(args.Length<2 || !args[1].StartsWith("replica-"),"Replica is configured for the original archive only");
+    }
     if (action=="archive" && args.Length==2 && args[1].StartsWith("replica-"))
     {
         if (args[1]=="replica-test") Replica.Test(Path.Combine(home,"state/photos/tests"));

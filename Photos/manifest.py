@@ -1,5 +1,6 @@
 """FileKit SQLite inventory. Local transactions and immutable Drive snapshots."""
 from pathlib import Path
+import runpy
 import contextlib
 import hashlib
 import json
@@ -69,6 +70,9 @@ def inventory(c, root, cfg):
     check(p['settings']==cfg,'Archive settings changed')
     run, pilot, owner=cfg['destination'],cfg['pilot'],p['account']
     expected=len(p['assets'])
+    if 'reportedByApple' in p:
+        c.execute('CREATE TABLE IF NOT EXISTS library_observations(run TEXT PRIMARY KEY, main_items INTEGER NOT NULL)')
+        c.execute('INSERT OR IGNORE INTO library_observations VALUES(?,?)',(run,p['reportedByApple']))
     previous=c.execute('SELECT account_key,items FROM scans WHERE run=?',(run,)).fetchone()
     check(previous in (None,(owner,expected)),'Archive identity conflict')
     c.execute("INSERT OR IGNORE INTO scans VALUES(?,?,?,?,?,datetime('now'),0,NULL)",
@@ -178,11 +182,16 @@ def publish(c,cfg,root):
         cloud('copyto',str(path),folder+'/'+path.name,'--immutable','--ignore-existing')
     check(lookup(),'Missing snapshot')
     check(digest(cloud('cat',folder+'/'+path.name))==h,'Snapshot readback mismatch')
+    marker=root/'published.json'
+    if not marker.exists():
+        tmp=marker.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+        tmp.write_text(json.dumps(dict(path=folder+'/'+path.name,sha256=h)),encoding='utf8')
+        tmp.rename(marker)
     print('Drive manifest verified',folder+'/'+path.name)
     print('SHA-256',h)
 
 if __name__=='__main__':
-    cfg=load(home/'archive.settings.json')
+    cfg=runpy.run_path(str(home/'Photos/volume.py'))['cfg']
     root=bucket(cfg['destination'])
     with contextlib.closing(sqlite3.connect(dbfile,timeout=30)) as c:
         if c.execute('PRAGMA user_version').fetchone()[0]==0:c.executescript(schema)

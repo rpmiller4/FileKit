@@ -1,11 +1,12 @@
 """Recreate the selected logical files from the retained local archive and pilot."""
 from pathlib import Path
+import runpy
 import hashlib, json, shutil, sys, zipfile, uuid
 
 def extract(home, number):
     def load(p):return json.loads(p.read_text(encoding="utf-8-sig"))
     def bucket(dest):return home/'state/photos'/hashlib.sha256(dest.encode()).hexdigest()[:16]
-    cfg=load(home/'archive.settings.json')
+    cfg=runpy.run_path(str(home/'Photos/volume.py'))['cfg']
     root=bucket(cfg['destination'])
     if not 1<=number<=cfg['items']: raise ValueError('Invalid item number')
     source=load(root/'selection.json')['assets'][number-1]

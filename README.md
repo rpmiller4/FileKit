@@ -36,3 +36,4 @@ Use icloudpd in its default copy mode only. Keep credentials and cookies outside
 See the [C# photo pilot](Photos/README.md) for the 100-photo copy, resume and full readback workflow.
 See the [1,000-item C# archive workflow](Photos/ARCHIVE.md) for progressive acquisition, metadata, content reuse and verification.
 Run Archive-Map.cmd to refresh the offline [completion map and SQLite inventory](Photos/ARCHIVE.md#completion-map-and-sqlite-inventory).
+For ongoing uploads, see the [photos-first queue](Photos/ARCHIVE.md#photos-first-queue) and progressive.settings.json.

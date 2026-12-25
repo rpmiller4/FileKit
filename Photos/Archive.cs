@@ -7,6 +7,41 @@ record ArchiveConfig(string destination, string pilot, int items, int batchItems
 record Part(Dictionary<string, Entry> files, JsonElement[] assets);
 class Archive
 {
+    public static void PhotosFirst(string home,int after)
+    {
+        string state=Path.Combine(home,"state/photos");
+        using var queue=File.Open(Path.Combine(state,"queue.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
+        for(int i=1;i<=999;i++)
+        {
+            if(File.Exists(Path.Combine(state,"pause.txt"))) { Console.WriteLine("Queue paused between volumes."); return; }
+            Environment.SetEnvironmentVariable("FILEKIT_VOLUME",i.ToString());
+            var volume=new Archive(home);
+            string marker=Path.Combine(volume.root,"published.json");
+            if(i==after && !File.Exists(marker))
+            {
+                Console.WriteLine($"Waiting for verified publication of {volume.cfg.destination}");
+                var wait=Stopwatch.StartNew();
+                while(!File.Exists(marker))
+                {
+                    if(File.Exists(Path.Combine(state,"pause.txt"))) return;
+                    Require(wait.Elapsed.TotalHours<2,"Publication still pending. Check the active transfer.");
+                    Thread.Sleep(10000);
+                }
+            }
+            Require(i>after || File.Exists(marker),"Prior volume missing");
+            if(File.Exists(marker)) continue;
+            Console.WriteLine($"Starting {volume.cfg.destination}");
+            if(!Directory.EnumerateFiles(volume.root,"complete-*.json").Any()) volume.Execute("run");
+            volume.Execute("publish");
+            Require(File.Exists(marker),"Missing manifest receipt");
+            var plan=Read<JsonElement>(Path.Combine(volume.root,"selection.json"));
+            if(plan.GetProperty("assets").GetArrayLength()<volume.cfg.items)
+            {
+                Console.WriteLine("Partial final volume. Reconcile exceptions and deferred videos.");
+                return;
+            }
+        }
+    }
     readonly string home, root, python;
     readonly ArchiveConfig cfg;
     readonly Stopwatch clock = Stopwatch.StartNew();
@@ -15,7 +50,10 @@ class Archive
     public Archive(string home)
     {
         this.home = home;
-        cfg = Read<ArchiveConfig>(Path.Combine(home, "archive.settings.json"));
+        string? volume = Environment.GetEnvironmentVariable("FILEKIT_VOLUME");
+        cfg = Read<ArchiveConfig>(Path.Combine(home, volume==null ? "archive.settings.json":"progressive.settings.json"));
+        if(volume!=null)
+            cfg=cfg with {destination=cfg.destination[..cfg.destination.LastIndexOf('/')] + $"/Photos-{int.Parse(volume):D3}"};
         Require(Regex.IsMatch(cfg.destination, @"^[\w-]+:FileKit-Photos/[\w-]+$") &&
             Regex.IsMatch(cfg.pilot, @"^[\w-]+:FileKit-Photos/[\w-]+$") && cfg.pilot != cfg.destination, "Use separate archive and pilot folders");
         Require(cfg.items == 1000 && cfg.driveTransfers is >= 1 and <= 6 && cfg.retries is >= 1 and <= 8 && cfg.timeoutSeconds is >= 30 and <= 600 && cfg.workers is >= 1 and <= 8, "Invalid archive settings");
@@ -110,6 +148,7 @@ class Archive
         var estimateFile = Path.Combine(root, "estimates.jsonl");
         long priorBytes = 0;
         long estimateSize = 0;
+        int expectedCount=cfg.items;
         while (true)
         {
             var inventory = Inventory();
@@ -208,17 +247,19 @@ class Archive
             if (estimateSize == 0)
             {
                 using var plan = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "selection.json")));
+                if(Environment.GetEnvironmentVariable("FILEKIT_VOLUME")!=null)
+                    expectedCount=plan.RootElement.GetProperty("assets").GetArrayLength();
                 estimateSize = plan.RootElement.GetProperty("assets").EnumerateArray().Sum(a => a.GetProperty("parts").EnumerateObject().Sum(p => p.Value.GetProperty("size").GetInt64()));
             }
             var effective = (total - priorBytes) / clock.Elapsed.TotalSeconds;
-            double? eta = done == cfg.items ? 0 : effective > 0 ? Math.Max(0, estimateSize - total) / effective : null;
+            double? eta = done == expectedCount ? 0 : effective > 0 ? Math.Max(0, estimateSize - total) / effective : null;
             Log("verified", batch, watch.Elapsed.TotalSeconds, bytes, "ok");
             if (!verify && done > prior)
                 File.AppendAllText(estimateFile, JsonSerializer.Serialize(new { timing, done, total, effective, eta }) + Environment.NewLine);
-            Console.WriteLine($"Verified {done}/{cfg.items} | {total / 1e9:F2} GB | {effective / 1e6:F1} MB/s | ETA {(eta.HasValue ? TimeSpan.FromSeconds(eta.Value).ToString("g") : "collecting samples")}");
+            Console.WriteLine($"Verified {done}/{expectedCount} | {total / 1e9:F2} GB | {effective / 1e6:F1} MB/s | ETA {(eta.HasValue ? TimeSpan.FromSeconds(eta.Value).ToString("g") : "collecting samples")}");
             if (command == "next" && !previous) return;
         }
-        Require(done == cfg.items, "Archive count mismatch");
+        Require(done == expectedCount && done>0 && done<=cfg.items, "Archive count mismatch");
         Match(all, List(cfg.destination));
         InspectPilot();
         Run(python, ["-I", Path.Combine(home, "Photos/audit.py")], root);

@@ -62,9 +62,25 @@ After a completed run and audit, publish creates a consistent SQLite snapshot un
 
 The test selection stays fixed at 1,000 items. The database can record multiple runs. Whole-library discovery, automatic reconciliation of changes and coverage of hidden, shared or special collections remain untested.
 
+## Photos-first queue
+
+The practical preference is to protect as many photos as possible early. Work from the older end of the main library in windows. Within each window prefer earlier capture years, then smaller total bytes including edits and motion. Keep a Live Photo together even if its video is large. A larger still can wait for the next volume. Standalone videos remain important and are deferred for a separate pass. Their IDs and selection exceptions are recorded privately in deferred files. The queue does not automatically start the video pass.
+
+Order changes what is recoverable after an interruption and how quickly the verified count grows. It has no effect on the verification standard. FileKit freezes each selection, uses asset identity and prior verification receipts to skip earlier work, and revisits boundary windows. An exhaustive pass at the end looks for gaps and new arrivals. Only the visible main collection is scanned. Check exceptions, other collections and edits to previously verified items separately. Asset IDs alone do not detect later edits. A local checkpoint or 100% within one selection cannot establish full library coverage.
+
+Use this after the pilot and original sample have been verified and indexed. Review progressive.settings.json before the first volume. Leave it unchanged during resume. The queue keeps local media, reserves 50 GiB by default, and writes each volume under its own Drive folder. A full volume holds 1,000 photos. A smaller final volume stops the queue for review. The next volume requires a successful audit and SQLite snapshot readback. An empty scan, missing original on resume, authentication failure or exhausted retries can stop progress. Check the log and resume from the existing state.
+
+    dotnet run --project Photos -c Release -- archive photos
+    dotnet run --project Photos -c Release -- archive volume 1 status
+    dotnet run --project Photos -c Release -- archive volume 1 map
+
+If a separate transfer is already sending and publishing volume 1, use archive photos --after 1 to wait up to two hours for its verified publication before continuing. The queue stops if that receipt never arrives.
+
+Pause-Photos.cmd requests a stop at the next volume boundary. Continue-Photos.cmd resumes in the console. Only run one queue. Replace 1 with the current volume number for status or the map. Commands without a volume, including replica-plan and replica-copy, still address the initial sample. The SQLite database accumulates volume inventories. Snapshot receipts are kept in published.json under each volume.
+
 ## Optional Dropbox replica
 
-Use replica.settings.json to choose a Dropbox remote and a snapshot. The default "only" requires a single local FileKit snapshot. With several snapshots set snapshot to the chosen 64-character SHA-256. Keep the original archive settings and receipts. This workflow covers the configured archive, its pilot and one published manifest.
+Use replica.settings.json to choose a Dropbox remote and a snapshot. The default "only" uses the original publication receipt when available and otherwise requires a single local FileKit snapshot. Set snapshot to a specific 64-character SHA-256 to override it. Keep the original archive settings and receipts. This workflow covers the configured archive, its pilot and one published manifest.
 
     dotnet run --project Photos -c Release -- archive replica-plan
     dotnet run --project Photos -c Release -- archive replica-test

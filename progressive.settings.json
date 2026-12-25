@@ -1,0 +1,14 @@
+{
+  "destination":"gdrive:FileKit-Photos/Photos-001",
+  "pilot":"gdrive:FileKit-Photos/Pilot-001",
+  "items":1000,
+  "batchItems":80,
+  "maxBatchMiB":512,
+  "workers":4,
+  "driveTransfers":2,
+  "timeoutSeconds":90,
+  "retries":5,
+  "reserveGiB":50,
+  "priority":"photos-first",
+  "window":1250
+}

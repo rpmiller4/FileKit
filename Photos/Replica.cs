@@ -24,7 +24,10 @@ static class Replica
                 plan.Add(folder[(source.Length+1)..]+"/"+path,entry);
         }
         Require(options.snapshot=="only" || Regex.IsMatch(options.snapshot,"^[a-f0-9]{64}$"),"Set snapshot to only or a SHA-256");
-        var snapshot = options.snapshot == "only" ? Directory.GetFiles(state,"FileKit-*.sqlite").Single()
+        var proof=Path.Combine(state,Key(cfg.destination)[..16],"published.json");
+        var snapshot = options.snapshot == "only" ? (File.Exists(proof)
+            ? Path.Combine(state,"FileKit-"+Read<JsonElement>(proof).GetProperty("sha256").GetString()+".sqlite")
+            : Directory.GetFiles(state,"FileKit-*.sqlite").Single())
             : Path.Combine(state,"FileKit-"+options.snapshot+".sqlite");
         var manifest = Hash(snapshot);
         Require(Path.GetFileName(snapshot)=="FileKit-"+manifest.Sha256+".sqlite","Snapshot hash mismatch");

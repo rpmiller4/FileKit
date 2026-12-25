@@ -1,11 +1,12 @@
 """Reconcile each logical asset against the ZIP indexes and verified pilot references."""
 from pathlib import Path
+import runpy
 from collections import Counter
 from xml.etree import ElementTree
 import hashlib, json, re, sys, zipfile, sqlite3, time, csv
 
 home=Path(__file__).resolve().parents[1]
-settings=json.loads((home/'archive.settings.json').read_text(encoding='utf-8-sig'))
+settings=runpy.run_path(str(home/'Photos/volume.py'))['cfg']
 state=home/'state/photos'
 def folder(dest): return state/hashlib.sha256(dest.encode()).hexdigest()[:16]
 root=folder(settings['destination'])
@@ -98,7 +99,8 @@ def audit(partial=False):
     counts.update({'items':len(assets),'videos':sum(x['video'] for x in assets),'uniquePayloads':len(inspected),'review':len(review)})
     print(dict(counts),flush=True)
     if not partial:
-        ensure(len(assets)==settings['items'],'Incomplete')
+        ensure(len(assets)==len(plan['assets']) and 0<len(assets)<=settings['items'],'Incomplete')
+        if not settings.get('priority'):ensure(len(assets)==settings['items'],'Incomplete pilot selection')
         out=root/('audit-'+str(time.time_ns())+'.json')
         out.write_text(json.dumps(dict(counts=counts,review=review,assets=assets),indent=1),encoding='utf8')
         print(out.name)

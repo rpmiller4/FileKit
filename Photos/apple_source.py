@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 
 home=Path(__file__).resolve().parents[1]
 state=home/'state/photos'
-cfg=json.loads((home/'archive.settings.json').read_text(encoding='utf-8-sig'))
+cfg=runpy.run_path(str(home/'Photos/volume.py'))['cfg']
 def key(s): return hashlib.sha256(s.encode()).hexdigest()
 root=state/key(cfg['destination'])[:16]
 root.mkdir(exist_ok=True,parents=True)
@@ -63,6 +63,79 @@ def describe(asset):
     return dict(id=key(asset.id),created=asset.created.isoformat(),filename=asset.calculate_filename(),
                 video=asset.item_type==AssetItemType.MOVIE,parts=parts)
 
+import sqlite3
+from contextlib import closing
+
+def priority(a):
+    return (a['created'][:4],sum(f['size'] for f in a['parts'].values()),a['created'],a['id'])
+
+def older(client,user,old):
+    db=state/'library.sqlite'
+    require(db.is_file(),'No verified inventory')
+    with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as con:
+        done={x[0] for x in con.execute("SELECT asset_key FROM inventory WHERE account_key=? AND status='verified' AND run!=?",(user,cfg['destination']))}
+    require(done,'No prior verified items for this account')
+    total=len(client.photos.all)
+    window=cfg['window']
+    require(0<total and 100<=window<=5000,'Invalid inventory window')
+    print('Main library count',total,'prior verified',len(done),flush=True)
+    wanted={a['id'] for a in old['assets']} if old else None
+    found={}
+    objects={}
+    end=total
+    # Revisit the prior boundary window so smaller items cannot strand larger ones.
+    number=int(cfg['destination'].rsplit('-',1)[1])
+    prior=state/key(cfg['destination'].rsplit('-',1)[0]+f'-{number-1:03}')[:16]
+    if number>1:
+        require((prior/'published.json').is_file(),'Previous volume has no verified snapshot')
+        previous=json.loads((prior/'selection.json').read_text(encoding='utf8'))
+        require(previous['account']==user and all(a['id'] in done for a in previous['assets']),'Prior volume incomplete')
+        end=max(0,total-previous.get('resumeDepth',0))
+    if old:end=total
+    boundary=end
+    depths={}
+    skipped=set()
+    deferred=set()
+    while True:
+        if end<=0:
+            if boundary==total: break
+            # Exhaustive final pass, including new arrivals and changes behind the cursor.
+            end=boundary=total
+        start=max(0,end-window)
+        album=client.photos.all
+        album.offset=start
+        for x in itertools.islice(album,end-start):
+            uid=key(x.id)
+            if uid in done or (wanted is not None and uid not in wanted):continue
+            if x.item_type==AssetItemType.MOVIE:
+                deferred.add(uid)
+                continue
+            try:a=describe(x)
+            except Exception as exc:
+                if old: raise
+                skipped.add((uid,type(exc).__name__))
+                continue
+            require(uid not in found or found[uid]==a,'Conflicting Apple versions')
+            objects[uid]=x
+            found[uid]=a
+            depths[uid]=total-end
+        print('Window',start,end,'eligible',len(found),'deferred videos',len(deferred),'exceptions',len(skipped),flush=True)
+        if len(found)>=(len(wanted) if old else cfg['items']):break
+        end=start
+    if skipped or deferred:
+        atomic(root/('deferred-'+str(time.time_ns())+'.json'),dict(errors=sorted(skipped),videos=sorted(deferred)))
+    if old:
+        items=[found[a['id']] for a in old['assets']]
+        require(items==old['assets'],'Selected version changed')
+    else:
+        items=sorted(found.values(),key=priority)[:cfg['items']]
+        require(items,'No additional eligible photos found. Reconcile gaps and deferred videos.')
+        selected={a['id'] for a in items}
+        depth=min((depths[i] for i in found if i not in selected),default=total-end)
+        atomic(root/'selection.json',dict(settings=cfg,account=user,assets=items,reportedByApple=total,resumeDepth=max(0,depth)))
+    print('Photos selected',len(items),min(x['created'][:10] for x in items),max(x['created'][:10] for x in items),sum(f['size'] for a in items for f in a['parts'].values()),'bytes',flush=True)
+    return client,items,objects
+
 def select():
     planfile=root/'selection.json'
     client,user=login()
@@ -71,6 +144,7 @@ def select():
     old=json.loads(planfile.read_text(encoding='utf8')) if planfile.exists() else None
     if old:
         require(old['account']==user and old['settings']==cfg,'Settings or account changed')
+    if cfg.get('priority')=='photos-first':return older(client,user,old)
     wanted={x['id'] for x in old['assets']} if old else None
     objects={}
     for x in itertools.islice(client.photos.all,n+500):
