@@ -117,18 +117,9 @@ def pilot():
         result[entry['Sha256']]={'path':cfg['pilot']+'/'+name,'member':None}
     return result
 
+plan_batches=runpy.run_path(str(Path(__file__).with_name('batches.py')))['batches']
 def batches(items):
-    group=[]
-    total=0
-    for a in items:
-        size=sum(x['size'] for x in a['parts'].values())
-        if group and (len(group)>=cfg['batchItems'] or size+total>cfg['maxBatchMiB']*MiB):
-            yield group
-            total=0
-            group=[]
-        group.append(a)
-        total+=size
-    if group: yield group
+    return plan_batches(items,cfg)
 
 def xmp(asset,role,name):
     data=src['generate_xmp_file'](logging.getLogger(),str(root/name),asset._asset_record,False,src['roles'][role],write_content=lambda _:None)

@@ -9,6 +9,18 @@ source=pathlib.Path(__file__).parent
 m=runpy.run_path(str(source/'stage.py'))
 globals_=m['event'].__globals__
 class Tests(unittest.TestCase):
+    def test_console_stop_reason(self):
+        reason=runpy.run_path(str(source/'progress.py'))['stop_reason']
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            log=root/'queue.log'
+            log.with_suffix('.err').write_text('invalid_grant')
+            self.assertIn('Drive sign-in expired',reason(root,log))
+            (root/'audit-1.json').write_text('{"review":[[912,"editedMotion","private.jpg"]]}')
+            msg=reason(root,log)
+            self.assertIn('Item 912 / editedMotion',msg)
+            self.assertNotIn('private.jpg',msg)
+
     def test_shared_still_before_live(self):
         hashes=runpy.run_path(str(source/'audit.py'))['pairing_hashes']
         still=dict(sha256='shared')

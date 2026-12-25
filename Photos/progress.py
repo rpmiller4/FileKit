@@ -29,42 +29,75 @@ def duration_text(seconds):
     hours,minutes=divmod(minutes,60)
     return f'{hours:02}:{minutes:02}:{seconds:02}'
 
+batches=runpy.run_path(str(home/'Photos/batches.py'))['batches']
+
+def stop_reason(root,log):
+    audit=max(root.glob('audit-*.json'),default=None)
+    if audit:
+        review=read(audit)['review']
+        if review:
+            i,role,*_=review[0]
+            return f'Audit needs review   Item {i} / {role}   {len(review)} flagged'
+    if log and log.with_suffix('.err').exists():
+        with log.with_suffix('.err').open('rb') as f:
+            f.seek(max(0,log.with_suffix('.err').stat().st_size-8192))
+            msg=f.read().decode(errors='replace').lower()
+        for key,label in [('space reserve','Low disk space'),('invalid_grant','Drive sign-in expired'),
+                          ('authentication','Sign-in failed'),('rate limit','Rate limit'),
+                          ('timeout','Transfer timed out'),('mismatch','Verification mismatch'),
+                          ('rclone','Drive operation failed'),('stopped |','Worker failed')]:
+            if key in msg:return label+'   See '+log.with_suffix('.err').name
+    return 'No active worker. Check the last queue log before continuing.'
+
 def report():
-    with connect(state/'library.sqlite') as c:
-        photos,videos=c.execute("select count(distinct case when kind!='video' then asset_key end), count(distinct case when kind='video' then asset_key end) from inventory where status='verified'").fetchone()
-        runs=c.execute('select run,items from scans where verified=items').fetchall()
-    counts=read(state/'library-counts.local.json')
-    speeds=[]
-    history=[]
-    for run,count in runs:
-        db=folder(run)/'telemetry.sqlite'
-        if db.exists():
-            with connect(db) as c:
-                duration=c.execute("select max(case when phase='verified' then at end)-min(at-seconds) from events").fetchone()[0]
-            if duration and duration>0:
-                speeds.append(duration/count)
-                with connect(state/'library.sqlite') as c:
-                    size=c.execute("select sum(bytes) from receipts where run=?",(run,)).fetchone()[0]
-                if size:history.append((size/count,duration/count))
     cfg=read(home/'progressive.settings.json')
     base=cfg['destination'].rsplit('/',1)[0]
     for num in range(1,1000):
         root=folder(f'{base}/Photos-{num:03}')
         if not (root/'published.json').exists():break
+    with connect(state/'library.sqlite') as c:
+        photos,videos=c.execute("select count(distinct case when kind!='video' then asset_key end), count(distinct case when kind='video' then asset_key end) from inventory where status='verified'").fetchone()
+        runs=c.execute("""select run,items,(select sum(bytes) from receipts r where r.run=s.run)
+                          from scans s where verified=items and run like ? order by run desc""",
+                       (base+'/Photos-%',)).fetchall()
+    counts=read(state/'library-counts.local.json')
+    history=[]
+    speeds=[]
+    for run,count,size in runs:
+        path=folder(run)
+        marker=path/'published.json'
+        db=path/'telemetry.sqlite'
+        if not size or not marker.exists() or not db.exists():continue
+        with connect(db) as c:
+            start,end=c.execute("select min(at-seconds),max(case when phase='verified' then at end) from events").fetchone()
+        if start and end and end>start:
+            history.append((size/count,(end-start)/count))
+            finish=path/'released.json'
+            speeds.append(((finish if finish.exists() else marker).stat().st_mtime-start)/count)
+        if len(history)==5:break
     running=active()
     paused=(state/'pause.txt').exists()
     status='PAUSE REQUESTED' if paused and running else 'RUNNING' if running else 'PAUSED' if paused else 'STOPPED'
     label=color(92 if running and not paused else 93,status)
-    lines=['  FILEKIT    /    PHOTO ARCHIVE                         '+time.strftime('%H:%M:%S'),
-           '',f'  {label}   Google Drive    /    Photos-{num:03}','','  LIBRARY    verified against reported totals',
+    lines=['  FILEKIT   /   '+label+'   /   Google Drive                         '+time.strftime('%H:%M:%S'),
+           '  LIBRARY   Drive readback against reported totals   /   Photos first',
            bar('Photos',photos,counts['photos'],92),bar('Videos',videos,counts['videos'],94)]
-    if speeds:
-        left=max(0,counts['photos']-photos)/3600
-        lines+=['',f'  Photos remaining   {min(speeds)*left:.1f} - {max(speeds)*left:.1f} active hours at observed rates']
+    if speeds and photos<counts['photos']:
+        left=max(0,counts['photos']-photos)
+        seconds=median(speeds)*left
+        lines.append(f'  {left:,} photos left   ~{seconds/3600:.1f} active hours   Median of last {len(speeds)} folders')
+    lines.append(f"  {max(0,counts['videos']-videos):,} standalone videos deferred   Live Photo clips travel with stills")
+    prior=folder(f'{base}/Photos-{num-1:03}')
+    cleaning=running and not (root/'telemetry.sqlite').exists() and (prior/'published.json').exists() and not (prior/'released.json').exists()
+    title='NEXT FOLDER' if cleaning or (not running and not (root/'selection.json').exists()) else 'DRIVE FOLDER'
+    lines+=['',color(96,f'  {title}   {base.split(":",1)[-1]}/Photos-{num:03}   /   {num-1} photo folders published')]
     staged=verified=throttles=0
     t=None
-    phase='Waiting for inventory'
-    queue_start=max((p.stat().st_ctime for p in state.glob('photos-queue-*.log')),default=0)
+    log=max(state.glob('photos-queue-*.log'),key=lambda p:p.stat().st_ctime,default=None)
+    queue_start=log.stat().st_ctime if log else 0
+    parts=done=0
+    activity='Checking Drive and selecting from iCloud'
+    age=0
     assets=[]
     sent=set()
     ready=set()
@@ -73,7 +106,14 @@ def report():
     if (root/'telemetry.sqlite').exists():
         with connect(root/'telemetry.sqlite') as c:
             last=c.execute('select phase,status,at from events order by rowid desc limit 1').fetchone()
-            if last:phase=f'{last[0]} / {last[1]}   {int(time.time()-last[2])}s ago'
+            if last:
+                age=max(0,int(time.time()-last[2]))
+                activity={'download':'Downloading from iCloud','inventory':'Selecting from iCloud',
+                    'stage':'Packaging local files','sending':'Uploading to Drive','copy':'Upload finished',
+                    'checking':'Reading back from Drive','readback':'Comparing Drive checksums',
+                    'verified':'Batch verified','listing':'Checking Drive contents','backoff':'Waiting to retry',
+                    'limit':'Drive rate limit','profile':'Checking Drive profile'}.get(last[0],activity)
+                if last[1]!='ok' and last[0]!='profile':activity+=' / '+last[1]
             throttles=c.execute("select count(*) from events where status='throttle'").fetchone()[0]
             t=c.execute("select min(at-seconds) from events where phase in ('listing','copy') and at>=?",(queue_start,)).fetchone()[0]
     now=time.time()
@@ -83,15 +123,21 @@ def report():
     if plan.exists():
         assets=read(plan)['assets']
         n=len(assets)
+        planned=sum(1 for group in batches(assets,cfg))
+        dates=[a['created'][:10] for a in assets]
+        live=sum('motion' in a['parts'] for a in assets)
+        lines.append(f'  Captured {min(dates)} to {max(dates)}   {n:,} photos including {live:,} Live')
         total=sum(v['size'] for a in assets for v in a['parts'].values())
         checked=0
         for f in root.glob('part-???.json'):
             chunk=read(f)
             size=len(chunk['assets'])
+            parts+=1
             staged+=size
             ready.update(a['id'] for a in chunk['assets'])
             receipt=f.with_suffix('.checked.json')
             if receipt.exists() and read(receipt)['Files']==chunk['files']:
+                done+=1
                 verified+=size
                 sent.update(a['id'] for a in chunk['assets'])
                 checked+=sum(z['Size'] for z in chunk['files'].values())
@@ -105,17 +151,27 @@ def report():
         if checked and running and t and verified<n:
             speed=checked/max(1,time.time()-t)
             rate+=f'   {speed/1e6:.1f} MB/s effective'
-    timing='  Awaiting selection' if not plan.exists() else '  Final checks and manifest' if verified==n else '  Estimating'
-    if eta:
-        timing='  Remaining ~'+duration_text(eta)+'      Readback by ~'+time.strftime('%b %d %H:%M',time.localtime(now+eta))
-    if running:
-        lines[3:4]=[color(96,'  Volume elapsed '+duration_text(elapsed)+'    Queue elapsed '+duration_text(now-(queue_start or now))),color(96,timing),'']
+    if not running:
+        lines.append(color(93,'  '+('Paused between folders' if paused else stop_reason(root,log))))
+    else:
+        if verified==n:activity='Publishing manifest' if any(root.glob('complete-*.json')) else 'Auditing files and Live pairs'
+        elif not assets:activity='Selecting photos from iCloud / checking Drive'
+        if cleaning:activity=f'Finishing Photos-{num-1:03} / local buffer check'
+        lines.append(color(93 if age>180 else 96,f'  {activity}'+(f'   Last event {age}s ago' if age else '')))
+        timing='  Folder elapsed '+duration_text(elapsed)+'   Queue '+duration_text(now-(queue_start or now))
+        if eta:timing+='   Readback ~'+time.strftime('%H:%M',time.localtime(now+eta))
+        if not cleaning:lines.append(timing)
         if eta:
-            ticks=min(39,int(40*elapsed/(elapsed+eta)))
-            lines[5]='  Time estimate   '+color(96,'='*ticks+'>')+color(90,'-'*(39-ticks))
+            ticks=min(31,int(32*elapsed/(elapsed+eta)))
+            lines.append('  Time estimate '+color(96,'='*ticks+'>')+color(90,'-'*(31-ticks))+'  ~'+duration_text(eta)+' left')
+    if assets:
+        lines+=[f'  Transfer batches   {parts}/{planned} staged locally   {done}/{planned} verified on Drive',
+                bar('Local stage',staged,n,95),bar('Drive check',verified,n,92),rate]
+    else:
+        lines.append(f"  Target up to {cfg['items']:,} photos   Transfer batches up to {cfg['batchItems']} items")
     with connect(state/'library.sqlite') as db:
         rows=capture['collect'](db,state,assets,ready,sent,f'Photos-{num:03}')
-    lines+=['',*capture['tracks'](rows,color)]
+    lines+=capture['tracks'](rows,color)
     if '--export' in sys.argv or not '--once' in sys.argv:
         signature=(len(rows),photos,videos,staged,verified,num,date.today())
         if signature!=getattr(report,'exported',None) and rows:
@@ -127,10 +183,8 @@ def report():
     policy=home/'buffer.local.json'
     auto=policy.exists() and read(policy).get('releaseAfterPublication') is True
     buffer=f"  Local buffer   {'auto' if auto else 'keep'}   {saved/1e9:.2f} GB released   Published still local {pending}"
-    lines+=['','  CURRENT VOLUME    '+phase,bar('Staged',staged,n,95),bar('Read back',verified,n,92),rate,
-            buffer,f'  Drive throttles    {throttles} failed operations in this volume',
-            '  T  Explore dates & files    M  Volume map    Q  Close monitor',
-            '  Refresh every 5s    /    Estimates exclude stops and video pass']
+    lines+=[buffer,f'  Drive throttles   {throttles} in this folder    Refresh every 5s',
+            '  T  Explore dates & files    M  Folder map    Q  Close monitor']
     target=root/'Completion.html'
     if not target.exists():target=folder(f'{base}/Photos-{num-1:03}')/'Completion.html'
     return lines,target
