@@ -11,3 +11,11 @@ The denominator is distinct attachment rows linked to messages in the current ba
 A current match requires a manifest path, a physical file, and a positive size matching the attachment record. Size differences, absent manifest entries and missing paths remain unresolved. A cloud record identifier does not prove a file is still available from Apple.
 
 Older iMazing folders contain changes across snapshots. A historical candidate has the same path-derived file ID and expected nonzero length. One record counts at most once across all versions. Candidates are not proof of identical content, snapshot completeness or restorability. Use iMazing to access historical backups. Never rearrange its version folders. This audit does not read message bodies, record contact names, decrypt backups or prove media integrity.
+
+## Finding dates on the phone
+
+Messages-Audit.cmd includes --dates. The resulting standalone HTML file stays in state/messages alongside the aggregate JSON. It contains message timestamps, sent or received direction, private numeric thread labels, attachment record numbers, expected lengths and candidate version dates. Keep it private. It does not include names, phone numbers, message bodies or attachment contents. Filtering by conversation uses the database thread number, which the phone does not display.
+
+The additional search checks historical SMS databases for a matching attachment GUID when paths changed. It requires a file of the recorded historical size and treats it as a candidate only when the current expected length also matches. A size difference stays unresolved as a possible variant. The folder date identifies a storage location and does not guarantee that opening that snapshot in iMazing will show the item. Use iMazing for restoring or exporting.
+
+Start with Unresolved and select Videos. Then check Images, using Busiest days or a single thread. Use the message timestamp, not the capture date. Open an important attachment on your iPhone to check it downloads. After a new completed backup, rerun the audit and compare results. Scrolling alone cannot confirm the attachment was downloaded.

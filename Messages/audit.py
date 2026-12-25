@@ -2,7 +2,7 @@
 from pathlib import Path
 from collections import Counter,defaultdict
 from contextlib import closing
-import hashlib,os,sqlite3,json,plistlib,sys,datetime,re
+import hashlib,os,sqlite3,json,plistlib,sys,datetime,re,runpy
 
 def load(p):
     return plistlib.loads(p.read_bytes())
@@ -39,7 +39,7 @@ def index(root):
         if c.execute("select 1 from Files where relativePath in ('Library/SMS/sms.db-wal','Library/SMS/sms.db-journal')").fetchone():raise ValueError('Snapshot requires journal replay')
         return out,sms[0][0]
 
-def collect(root):
+def collect(root,details=None):
     idx,h=index(root)
     sms=root/h[:2]/h
     counts=defaultdict(Counter)
@@ -47,7 +47,7 @@ def collect(root):
     extras=Counter()
     with db(sms) as c:
         extras['dangling_links']=c.execute('select count(*) from message_attachment_join j left join attachment a on a.ROWID=j.attachment_id where a.ROWID is null').fetchone()[0]
-        for filename,mime,size,sticker,hidden,cloud,linked in c.execute("""select filename,mime_type,total_bytes,is_sticker,hide_attachment,
+        for rowid,filename,mime,size,sticker,hidden,cloud,linked in c.execute("""select ROWID,filename,mime_type,total_bytes,is_sticker,hide_attachment,
             ck_record_id is not null,ROWID in (select attachment_id from message_attachment_join)
             from attachment"""):
             kind=category(mime,filename)
@@ -59,6 +59,7 @@ def collect(root):
             if hidden:extras['hidden_'+kind]+=1;continue
             counter=counts[kind]
             counter['records']+=1
+            if details is not None:details[rowid]=dict(kind=kind,size=size,status='no_path')
             if not filename:counter['no_path']+=1;continue
             if not filename.startswith('~/Library/SMS/Attachments/'):
                 counter['temporary_or_other']+=1;continue
@@ -77,13 +78,15 @@ def collect(root):
                     else:
                         counter['present_size_match']+=1
                         counter['present_bytes']+=actual
+                        if details is not None:details[rowid]['status']='current'
                         continue
             counter[status]+=1
             if cloud:counter['unconfirmed_with_cloud_id']+=1
-            targets[key].append((kind,size))
+            if details is not None:details[rowid]['status']=status
+            targets[key].append((kind,size,rowid))
     return dict(counts=counts,other=extras),targets
 
-def history(root,targets):
+def history(root,targets,details=None):
     path=root.parent/'iMazing.Versions/Versions'/root.name
     versions=sorted((d for d in path.iterdir() if d.is_dir() and re.match(r'^\d{4}-\d\d-\d\d',d.name)),reverse=True) if path.exists() else []
     results=Counter()
@@ -97,9 +100,11 @@ def history(root,targets):
                     if f.name not in remaining or not f.is_file(follow_symlinks=False):continue
                     size=f.stat(follow_symlinks=False).st_size
                     unresolved=[]
-                    for kind,expected in remaining[f.name]:
-                        if size>0 and size==expected:results[kind]+=1
-                        else:unresolved.append((kind,expected))
+                    for kind,expected,rowid in remaining[f.name]:
+                        if size>0 and size==expected:
+                            results[kind]+=1
+                            if details is not None:details[rowid]['candidate']=d.name[:10]
+                        else:unresolved.append((kind,expected,rowid))
                     if unresolved:remaining[f.name]=unresolved
                     else:del remaining[f.name]
         if n%5==0:print('Version folders scanned',n,'of',len(versions),dict(results),flush=True)
@@ -116,11 +121,18 @@ def main():
                 print('Skipped unfinished backup');continue
             stamp=(root/'Manifest.db').stat().st_mtime_ns
             version=load(root/'Info.plist')['Last Backup Date']
-            result,targets=collect(root)
+            details={}
+            result,targets=collect(root,details)
             result['date']=version.replace(tzinfo=datetime.timezone.utc).astimezone().isoformat()
             print(json.dumps(result,indent=2),flush=True)
-            if '--history' in sys.argv:
-                result['history']=history(root,targets)
+            guide=None
+            if '--history' in sys.argv or '--dates' in sys.argv:
+                result['history']=history(root,targets,details)
+                if '--dates' in sys.argv:
+                    guide=runpy.run_path(str(Path(__file__).with_name('dates.py')))
+                    links=guide['locate'](globals(),root,details)
+                    for item in details.values():
+                        if item.get('alternate'):result['history']['candidate_matches'][item['kind']]+=1
                 print(json.dumps(result['history']),flush=True)
                 result['unresolved']={k:c['records']-c['present_size_match']-result['history']['candidate_matches'][k]
                                       for k,c in result['counts'].items()}
@@ -129,8 +141,10 @@ def main():
                 or load(root/'Info.plist')['Last Backup Date']!=version
                 or load(root/'Status.plist')['SnapshotState']!='finished'):
                 raise ValueError('Backup changed during scan')
-            if '--report' in sys.argv:
+            if '--report' in sys.argv or guide:
                 out=Path(__file__).resolve().parents[1]/'state/messages'
                 out.mkdir(parents=True,exist_ok=True)
-                with (out/('audit-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.json')).open('x') as f:json.dump(result,f,indent=2)
+                tag=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+                with (out/('audit-'+tag+'.json')).open('x') as f:json.dump(result,f,indent=2)
+                if guide:guide['save'](out/('dates-'+tag+'.html'),guide['rows'](details,links),result['date'])
 if __name__=='__main__':main()

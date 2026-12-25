@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FileKit · Messages recovery dates</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f7fa;color:#192c3e;font:15px/1.5 system-ui;margin:0}main{max-width:1080px;margin:auto;padding:30px 4%}header{display:flex;justify-content:space-between;color:#416279;font-size:13px;font-weight:600}h1{font-size:30px;margin:24px 0 4px;letter-spacing:-1px}p{margin:6px 0 14px;max-width:850px}button,select,input{background:white;border:1px solid #bbcbd4;border-radius:8px;padding:9px 12px;color:inherit;font:inherit}button{cursor:pointer}button:disabled{opacity:.4}button:hover{border-color:#125d78}nav,.bar{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0;align-items:end}button[aria-pressed=true]{background:#154861;color:white}label{font-size:13px}select,input{display:block;margin-top:4px}section{background:white;border:1px solid #dae3ea;border-radius:12px;padding:8px 14px;overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:left;white-space:nowrap}th,td{padding:10px 8px;border-bottom:1px solid #edf1f4}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#537085}td{font-size:14px}.red{color:#9e3c1c}.green{color:#12655d}details,footer{margin-top:16px;color:#475f73;font-size:14px}summary{cursor:pointer}#years button{font-size:13px;padding:6px 9px}#years{gap:5px}#total{font-weight:650}#pager{justify-content:end}#pager span{margin-right:auto}
+</style>
+<main><header><span>FILEKIT &nbsp; / &nbsp; MESSAGES</span><span>Private · Backup BACKUP_DATE</span></header>
+<h1>Dates to revisit</h1><p>Start with unresolved attachments. Filter by conversation to see how far back to scroll. Dates are message times in the computer’s local time zone when the report was made.</p>
+<nav id="tabs"></nav><div class="bar">
+<label>Media<select id="kind"><option value="">Images and videos</option><option value="video">Videos</option><option value="image">Images</option></select></label>
+<label>Conversation<select id="thread"></select></label><label>Day<input id="day" type="date"></label>
+<label>Order<select id="sort"><option>Newest first</option><option>Oldest first</option><option>Busiest days</option></select></label><button id="reset">Reset</button></div>
+<nav id="years"></nav><p id="total" aria-live="polite"></p>
+<section><table><thead><tr><th>Message date</th><th>Time</th><th>Chat</th><th>Direction</th><th>Type</th><th>Finding</th><th>Version folder</th></tr></thead><tbody id="body"></tbody></table></section>
+<nav id="pager"><span id="page"></span><button id="prev">Previous</button><button id="next">Next</button></nav>
+<details open><summary>How to read these results</summary>
+<p>Chat numbers group related messages in this backup. They are local labels. A single attachment can have multiple message links. Counts use distinct attachment records. Each row shows a message link.</p>
+<p>Current and older matches use the backup file ID and expected size. A version date identifies where a candidate file was found. Use iMazing to open historical snapshots. Files have not been decoded or verified by content hash.</p>
+<p>Unresolved includes missing paths, absent files and size differences. A possible variant has the same attachment ID at another path but lacks a confirmed match to the latest size. An unresolved record may still be available on the phone or in iCloud. It does not prove loss.</p></details>
+<footer>Only message-linked media in this snapshot is covered. Stickers, hidden items, unclassified records and later messages are outside this list. No contacts, message text or media are embedded.</footer></main>
+<script>
+const data=/*RECORDS*/[], $=id=>document.getElementById(id), unique=r=>new Set(r.map(x=>x[0])).size;
+const names={current:'Size matches',older:'Previous copy',alternate:'Alternate path',possible:'Possible variant',no_path:'No saved path',absent_manifest:'Absent from index',size_mismatch:'Size differs',missing_file:'File absent',empty:'Empty file',unknown_size:'Size unknown',temporary_or_other:'Other location'};
+const group=x=>x[5]==='current'?2:['older','alternate'].includes(x[5])?1:0;
+let tab=0,year='',page=0;
+function buttons(id,opts,active,fn){$(id).replaceChildren(...opts.map(([k,v])=>{let b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===active);b.onclick=()=>{page=0;fn(k);draw()};return b}))}
+function draw(){
+buttons('tabs',['Unresolved','Older matches','Current matches'].map((v,i)=>[i,v+' · '+unique(data.filter(x=>group(x)===i)).toLocaleString()]),tab,i=>{tab=i;year='';$('thread').value='';$('day').value=''});
+let a=data.filter(x=>group(x)===tab&&(!$('kind').value||x[4]===$('kind').value)),map=new Map();
+for(let x of a){let t=String(x[2]??'?');if(!map.has(t))map.set(t,new Set());map.get(t).add(x[0])}
+let chat=$('thread').value;$('thread').replaceChildren(new Option('All conversations',''),...[...map].sort((a,b)=>b[1].size-a[1].size).map(([k,v])=>new Option('Chat '+k+' · '+v.size,k)));
+if(map.has(chat)){$('thread').value=chat;a=a.filter(x=>String(x[2]??'?')===chat)}
+const years=[...new Set(a.map(x=>x[1].slice(0,4)))].sort().reverse();if(!years.includes(year))year='';
+buttons('years',[['','All years'],...years.filter(Boolean).map(y=>[y,y+' · '+unique(a.filter(x=>x[1].startsWith(y)))])],year,y=>{year=y;$('day').value=''});
+a=a.filter(x=>x[1].startsWith($('day').value||year));let days={};for(let x of a){let d=x[1].slice(0,10);days[d]=(days[d]||0)+1}
+a.sort((x,y)=>x[1].localeCompare(y[1]));$('total').textContent=unique(a).toLocaleString()+' attachments'+(a.length?'   ·   '+a[0][1].slice(0,10)+' to '+a.at(-1)[1].slice(0,10):'');
+if($('sort').selectedIndex!==1)a.reverse();if($('sort').selectedIndex===2)a.sort((x,y)=>days[y[1].slice(0,10)]-days[x[1].slice(0,10)]);
+let max=Math.max(1,Math.ceil(a.length/60));page=Math.max(0,Math.min(max-1,page));$('prev').disabled=!page;$('next').disabled=page===max-1;$('page').textContent='Page '+(page+1)+' of '+max+' · '+a.length+' links';
+$('body').replaceChildren();for(let [,date,t,sent,k,status,when] of a.slice(page*60,page*60+60)){let row=$('body').insertRow();for(let v of [date.slice(0,10),date.slice(11,19),t??'—',sent==null?'—':sent?'Sent':'Received',k,names[status]||status,when||'—'])row.insertCell().textContent=v;row.cells[5].className=tab?'green':'red'}
+}
+for(let id of ['kind','day','sort','thread'])$(id).onchange=()=>{page=0;if(id!=='sort'){year='';if(id!=='day')$('day').value=''}draw()};
+$('prev').onclick=()=>{page--;draw()};$('next').onclick=()=>{page++;draw()};$('reset').onclick=()=>location.reload();draw()
+</script></html>
