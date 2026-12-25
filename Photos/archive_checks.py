@@ -9,6 +9,44 @@ source=pathlib.Path(__file__).parent
 m=runpy.run_path(str(source/'stage.py'))
 globals_=m['event'].__globals__
 class Tests(unittest.TestCase):
+    def test_organizer(self):
+        api=runpy.run_path(str(source/'organize.py'))
+        make=api['relative']
+        row=dict(captured='2018-05-01T00:01:00+10:00',source_name='IMG_1000.HEIC',
+                 role='original',filename='photo.HEIC',asset_key='1'*64)
+        self.assertEqual(make(row),'2018/05 May/IMG_1000_111111111111.HEIC')
+        self.assertEqual(make(dict(row,role='motion',filename='movie.MOV')),make(row)[:-4]+'MOV')
+        self.assertNotEqual(make(row),make(dict(row,asset_key='2'*64)))
+        self.assertIn('/Metadata/',make(dict(row,role='originalXmp',filename='photo.HEIC.xmp')))
+        self.assertIn('/Edits/',make(dict(row,role='edited',filename='photo.JPG')))
+        expected={'a':(3,'h')}
+        item=dict(Path='a',Size=3,Hashes=dict(sha256='h'))
+        self.assertEqual(api['compare']([item],expected,True),1)
+        for bad in [[],[item,item],[dict(item,Size=2)],[dict(item,Hashes=dict(sha256='x'))]]:
+            with self.assertRaises(ValueError):api['compare'](bad,expected,True)
+        with self.assertRaises(ValueError):api['drive']('delete','irrelevant')
+
+    def test_organizer_resume(self):
+        import sqlite3
+        from unittest.mock import Mock
+        api=runpy.run_path(str(source/'organize.py'))
+        work=api['organize']
+        row=dict(captured='2018-01-01',source_name='IMG.HEIC',asset_key='a'*64,
+                 role='original',filename='original.HEIC',drive_path='source',zip_member='one',
+                 sha256='b'*64,batch='part-001',package='pkg',package_size=13,bytes=4)
+        with tempfile.TemporaryDirectory() as tmp,closing(sqlite3.connect(':memory:')) as db:
+            db.execute(api['schema'])
+            send=Mock(side_effect=[RuntimeError('interrupted'),None])
+            with patch.dict(work.__globals__,extract=Mock(),send=send,publish=Mock(),
+                            cfg=dict(reserveGiB=0),cache=pathlib.Path(tmp)):
+                with self.assertRaises(RuntimeError):work(db,'run',[row])
+                self.assertEqual(db.execute('select count(*) from organized').fetchone()[0],0)
+                work(db,'run',[row])
+                work(db,'run',[row])
+                self.assertEqual(send.call_count,2)
+                self.assertEqual(db.execute('select count(*) from organized').fetchone()[0],1)
+                with self.assertRaises(ValueError):work(db,'run',[dict(row,sha256='different')])
+
     def test_console_stop_reason(self):
         reason=runpy.run_path(str(source/'progress.py'))['stop_reason']
         with tempfile.TemporaryDirectory() as tmp:
@@ -80,6 +118,18 @@ class Tests(unittest.TestCase):
                         self.assertEqual(items,api['older'](client,'user',plan)[1])
                     self.assertFalse(seen.intersection(x['id'] for x in items))
                     seen.update(x['id'] for x in items)
+                    if i==1:
+                        import os
+                        (root/'staged.json').write_text('{}')
+                        ahead=state/'early'
+                        ahead.mkdir()
+                        with patch.dict(api['older'].__globals__,state=state,root=ahead,
+                                        cfg=dict(cfg,destination='x:FileKit-Photos/Photos-002'),describe=describe):
+                            with self.assertRaises(ValueError):api['older'](client,'user',None)
+                            with patch.dict(os.environ,FILEKIT_STAGE_AHEAD='2'):
+                                reserved=api['older'](client,'user',None)[1]
+                                self.assertFalse(seen.intersection(x['id'] for x in reserved))
+                    if i==2:self.assertEqual(reserved,items)
                     db.executemany('INSERT INTO inventory VALUES(?,?,?,?)',[('user',x['id'],'verified',run) for x in items])
                     db.commit()
                     (root/'published.json').write_text('{}')

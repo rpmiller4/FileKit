@@ -93,8 +93,13 @@ def older(client,user,old):
     number=int(cfg['destination'].rsplit('-',1)[1])
     prior=state/key(cfg['destination'].rsplit('-',1)[0]+f'-{number-1:03}')[:16]
     if number>1:
-        require((prior/'published.json').is_file(),'Previous volume has no verified snapshot')
         previous=json.loads((prior/'selection.json').read_text(encoding='utf8'))
+        if not (prior/'published.json').is_file():
+            require(os.getenv('FILEKIT_STAGE_AHEAD')==str(number) and (prior/'staged.json').is_file()
+                    and previous['account']==user and previous.get('identity')=='CPLAsset'
+                    and len(previous['assets'])==cfg['items'],'Previous volume has no verified snapshot')
+            # Reserve the sealed predecessor only for this selection. Never mark it verified.
+            done.update(a['id'] for a in previous['assets'])
         require(previous['account']==user and all(a['id'] in done for a in previous['assets']),'Prior volume incomplete')
         end=max(0,total-previous.get('resumeDepth',0))
     if old:end=total

@@ -1,0 +1,7 @@
+{
+  "destination": "gdrive:Photos",
+  "transfers": 2,
+  "transactionsPerSecond": 3,
+  "reserveGiB": 150,
+  "stageAhead": 1
+}

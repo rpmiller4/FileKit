@@ -183,7 +183,17 @@ def prepare(batch,group,objects,seen):
 def run(limit):
     import msvcrt
     lock=(root/'stage.lock').open('a+b')
-    msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+    deadline=now()+7200
+    while True:
+        try:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            break
+        except OSError:
+            if os.getenv('FILEKIT_STAGE_AHEAD') or now()>deadline:raise
+            if (root/'staged.json').exists():return
+            time.sleep(3)
+    if (root/'staged.json').exists():return
     require(1<=cfg['batchItems']<=100 and 1<=cfg['workers']<=8 and 0<cfg['maxBatchMiB']<=4096,'Unsafe batch settings')
     start=now()
     client,items,objects=src['select']()

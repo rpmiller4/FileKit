@@ -88,7 +88,7 @@ def report():
         lines.append(f'  {left:,} photos left   ~{seconds/3600:.1f} active hours   Median of last {len(speeds)} folders')
     lines.append(f"  {max(0,counts['videos']-videos):,} standalone videos deferred   Live Photo clips travel with stills")
     prior=folder(f'{base}/Photos-{num-1:03}')
-    cleaning=running and not (root/'telemetry.sqlite').exists() and (prior/'published.json').exists() and not (prior/'released.json').exists()
+    cleaning=running and (home/'buffer.local.json').exists() and read(home/'buffer.local.json').get('releaseAfterPublication') is True and not (root/'telemetry.sqlite').exists() and (prior/'published.json').exists() and not (prior/'released.json').exists()
     title='NEXT FOLDER' if cleaning or (not running and not (root/'selection.json').exists()) else 'DRIVE FOLDER'
     lines+=['',color(96,f'  {title}   {base.split(":",1)[-1]}/Photos-{num:03}   /   {num-1} photo folders published')]
     staged=verified=throttles=0
@@ -185,6 +185,15 @@ def report():
     buffer=f"  Local buffer   {'auto' if auto else 'keep'}   {saved/1e9:.2f} GB released   Published still local {pending}"
     lines+=[buffer,f'  Drive throttles   {throttles} in this folder    Refresh every 5s',
             '  T  Explore dates & files    M  Folder map    Q  Close monitor']
+    organized=state/'by-date/organized.sqlite'
+    if organized.exists():
+        with connect(organized) as db:
+            items,files=db.execute("select count(distinct asset_key),count(*) from organized").fetchone()
+        lines.insert(-1,f'  Photos by date    {items:,} items / {files:,} files read back on Drive')
+    upcoming=folder(f'{base}/Photos-{num+1:03}')
+    if (upcoming/'selection.json').exists() and not (upcoming/'published.json').exists():
+        prepared=sum(len(read(f)['assets']) for f in upcoming.glob('part-???.json'))
+        lines.insert(-1,f'  Early staging     Photos-{num+1:03}   {prepared:,} photos ready locally')
     target=root/'Completion.html'
     if not target.exists():target=folder(f'{base}/Photos-{num-1:03}')/'Completion.html'
     return lines,target
