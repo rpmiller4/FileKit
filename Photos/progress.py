@@ -51,6 +51,7 @@ def stop_reason(root,log):
 
 dashboard=runpy.run_path(str(home/'Photos/dashboard.py'))
 pipeline=runpy.run_path(str(home/'Photos/pipeline.py'))
+messages=runpy.run_path(str(home/'Messages/panel.py'))
 def report(view='summary',page=0):
     cfg=read(home/'progressive.settings.json')
     base=cfg['destination'].rsplit('/',1)[0]
@@ -195,8 +196,9 @@ def report(view='summary',page=0):
     upcoming=folder(f'{base}/Photos-{num+1:03}')
     lead=dashboard['lead'](state,upcoming,num,staged-verified,waiting_bytes,read)
     org,detail=dashboard['organizer'](state,connect,folder,bar,color)
-    footer='  Y  Months   C  Capture years   T  Dates   M  Map   Q  Close monitor'
+    footer='  I  iMazing   Y  Months   C  Capture years   T  Dates   M  Map   Q  Close'
     height=shutil.get_terminal_size((90,32)).lines-1
+    msg,expanded=messages['panel'](home/'state/messages/vault',bar,color)
     if getattr(report,'sample',None)!=recent:
         report.metrics=pipeline['recent'](recent)
         report.sample=recent
@@ -210,7 +212,9 @@ def report(view='summary',page=0):
     lines=lines[:-3]+[color(95,lead),limits,speeds_line,*org,buffer]
     source_line=pipeline['live'](upcoming,connect,num+1) or pipeline['live'](root,connect,num)
     if source_line:lines.insert(lines.index(speeds_line),source_line)
-    if view=='months' and detail:
+    if view=='messages':
+        lines=[lines[0],*(expanded or ['  No Messages inventory found.']),'','  I  Summary   Q  Close monitor']
+    elif view=='months' and detail:
         size=max(1,height-len(org)-4)
         pages=max(1,(len(detail)-2)//size+1)
         pos=1+(page%pages)*size
@@ -219,8 +223,15 @@ def report(view='summary',page=0):
     elif view=='years':
         lines=[*lines[:6],*tracks,lead,*org,'  C  Summary   Y  Months   T  Explore   Q  Close monitor']
     else:
+        lines+=msg
         if len(lines)+len(tracks)+1<=height:lines+=tracks
         if len(lines)+1>height:lines=[x for x in lines if x and 'Time estimate' not in x and 'LIBRARY   ' not in x]
+        for label in ('Local buffer','Folder elapsed','Recent MB/s','Captured ','Transfer batches',
+                      'standalone videos deferred','Staged ahead','Organizer   ','Primary   ','Local stage','iCloud '):
+            if len(lines)+1<=height:break
+            lines=[x for x in lines if label not in x]
+        if len(lines)+1>height and msg:
+            lines=[lines[0],*lines[1:max(1,height-len(msg)-2)],*msg]
         lines.append(footer)
     target=root/'Completion.html'
     if not target.exists():target=folder(f'{base}/Photos-{num-1:03}')/'Completion.html'
@@ -228,11 +239,11 @@ def report(view='summary',page=0):
 
 if __name__=='__main__':
     if '--once' in sys.argv:
-        print(*report()[0],sep=chr(10))
+        print(*report('messages' if '--messages' in sys.argv else 'summary')[0],sep=chr(10))
     else:
         import msvcrt
         kernel=ctypes.windll.kernel32
-        kernel.SetConsoleTitleW('FileKit  |  Google Drive progress')
+        kernel.SetConsoleTitleW('FileKit  |  Photos + iMazing')
         handle=kernel.GetStdHandle(-11)
         mode=ctypes.c_ulong()
         kernel.GetConsoleMode(handle,ctypes.byref(mode))
@@ -247,8 +258,8 @@ if __name__=='__main__':
                 if msvcrt.kbhit():
                     key=msvcrt.getwch().lower()
                     if key=='q':sys.exit()
-                    if key in ('y','c'):
-                        new='months' if key=='y' else 'years'
+                    if key in ('y','c','i'):
+                        new={'y':'months','c':'years','i':'messages'}[key]
                         view,page=('summary' if view==new else new),0
                         break
                     if key in ('n','p') and view=='months':
