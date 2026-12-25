@@ -1,0 +1,45 @@
+# FileKit archive test
+
+The Windows .NET 10 console coordinates a pinned icloudpd adapter, rclone and local SQLite telemetry. Keep the private state directory outside any synced folder. The first archive depends on the original pilot and its receipts. Keep both Drive folders and local checkpoints.
+
+## Commands
+
+Use the same FileKit checkout as the completed pilot. Run from the repository root. Setup-PhotoSession.ps1 installs the source library using uv and Git. If the existing Apple session works, skip interactive sign-in.
+
+    .\Setup-Photos.ps1 -InstallMissing
+    .\Setup-PhotoSession.ps1
+    dotnet build Photos -c Release
+    dotnet run --project Photos -c Release --no-build -- archive status
+    dotnet run --project Photos -c Release --no-build -- archive run
+    dotnet run --project Photos -c Release --no-build -- archive verify
+    dotnet run --project Photos -c Release --no-build -- archive audit
+
+Run resumes the existing selection. Verify reads all archive packages back from Drive and checks the referenced pilot objects by SHA-256. Audit reads local packages and checked receipts. Status shows historical counts and timing. Archive-Status.cmd opens status separately. Keep the computer awake and signed in. The console may wait for Drive throttling, timeouts and hashing of large videos.
+
+In split mode the producer command is .tools/session/Scripts/python.exe -I -u Photos/stage.py. The optional integer after the script is a batch number at which to pause. Use archive next to check through the next unverified batch and archive send for a running producer. Do not run two producers or two Drive writers. If the producer stops with an error, inspect the error before starting it again. Use the same selection and settings when resuming.
+
+## What is stored
+
+archive.settings.json selects a dedicated private Drive location and an existing verified pilot. The sample is 1,000 unique items including standalone videos. Live Photo motion components do not count toward that limit. The sample can run while indexing is incomplete. The program checks the selected identities and versions on restart and stops on drift. It does not certify library completeness or cover other libraries. Keep the pinned settings while this selection is active.
+
+Each part-NNN folder contains a standard ZIP with index.json and the smaller payloads. Media of 64 MiB or more sits next to that ZIP so a large movie can be accessed directly. The maximum batch setting is a target. An individual item may exceed it. All files are retained. ZIP uses the store method to preserve original bytes. No media is transcoded.
+
+The index records the source filename and date. Each logical version points to a Drive path and optionally a member inside a ZIP. The SHA-256 value is the content identity. Repeated content points to a single stored object, including content from the previous pilot. A new copy is never requested for an existing matching Drive path. A conflicting remote file stops the transfer. The archive depends on the pilot folder wherever a reference points there.
+
+Original and available adjusted stills, Live Photo MOVs, available edited motion variants, alternate captures and original standalone movies are collected. The pinned library exposes only original standalone movies at archival quality. Edited Live Photo movies may be lower resolution. Rendered files cannot restore Apple Photos adjustment history or albums. Each primary image or standalone movie version has an XMP sidecar using available iCloud fields, which may include sensitive location data. Live motion files share their parent's context. The archive retains embedded metadata unchanged.
+
+## Restoring an item
+
+With the local archive and pilot available, run the following, replacing 74 with the one-based selection number you want. This makes an intentional new restore copy in a unique local folder. It never uploads, imports into Photos or changes existing files.
+
+    dotnet run --project Photos -c Release --no-build -- archive extract 74
+
+For manual recovery from Drive, find the asset in the local audit JSON or in a part's index.json. Follow each path and member, including pilot references. Extract into a fresh empty directory and compare each SHA-256. For Live Photos, keep the paired original and motion file together, using matching filename stems and their original extensions. Keep adjusted versions in a different folder. Test on a Mac in a separate Photos library without iCloud sync. Never erase originals based on a checksum alone.
+
+## Durability and telemetry
+
+The private directory state/photos under the destination hash contains selection.json, the telemetry.sqlite events table, per-part inventories, readback receipts, and the final audit. The worker retries transient failures, halves concurrency under pressure and increases after healthy transfers. Retry delay is recorded separately. The Drive client counts surfaced throttles, errors, phase durations, worker count and byte totals. Internal retries inside rclone may be invisible. Failed transfers can account for bytes without committing an object. Use the verified-package total for effective throughput. Reported worker seconds overlap. Estimated completion is approximate and affected by service throttling, item sizes, storage and readback.
+
+Only sealed batches are sent. On an interrupted acquisition an unfinished batch is re-acquired. Failed work remains in private .pending or .partial paths for inspection. These files are not part of the archive. Resume rechecks sealed local packages and current Drive hashes, skipping a prior readback only when its receipt and hashes agree. Verification reads back all archive objects. Unresolved UUID matches are listed in the audit for manual review. A shared UUID is evidence of pairing, not a playback test.
+
+Offline checks use .tools/session/Scripts/python.exe -I Photos/archive_checks.py and the pilot tests in Photos/README.md.

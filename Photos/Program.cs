@@ -3,8 +3,15 @@ try
 {
     var action = args.FirstOrDefault() ?? "status";
     if (action == "selftest") { Fixture.Test(); return 0; }
-    Require(action is "run" or "next" or "verify" or "status", "Use run, next, status, verify or selftest.");
+    Require(action is "run" or "next" or "verify" or "status" or "archive", "Use run, next, status, verify or selftest.");
     var home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+    if (action == "archive" && args.ElementAtOrDefault(1) == "extract")
+    {
+        Require(args.Length == 3 && int.TryParse(args[2],out _), "Use archive extract ITEM_NUMBER");
+        Run(Path.Combine(home, ".tools/session/Scripts/python.exe"), ["-I", Path.Combine(home, "Photos/extract.py"), args[2]], home);
+        return 0;
+    }
+    if (action == "archive") { new Archive(home).Execute(args.ElementAtOrDefault(1) ?? "status"); return 0; }
     var cfg = Read<Settings>(Path.Combine(home, "photos.settings.json"));
     string state = Path.Combine(home, "state", "photos");
     var login = Path.Combine(state, "account.local.json");

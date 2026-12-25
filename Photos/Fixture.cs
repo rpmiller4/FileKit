@@ -30,7 +30,7 @@ class Fixture : ISource
             if (Interrupt) { Interrupt = false; throw new IOException("simulated interruption"); }
         }
     }
-    static string Content(string name) => "fixture " + name + " 00000000-aaaa-bbbb-cccc-00000000" + name.Substring(4,4);
+    static string Content(string name) => "fixture " + name + " 00000000-aaaa-bbbb-cccc-00000000" + name.Substring(4, 4);
     static void Reject(Action action, string msg)
     {
         try { action(); }
@@ -52,7 +52,7 @@ class Fixture : ISource
         Reject(() => App().Execute("run"), "selection changed");
         f.Drift = false;
         App().Execute("run", 1);
-        Reject(() => LivePairs.Check(Path.Combine(root, "batch-001"), [new Asset("IMG_0011_ABCD123.JPG","IMG_0022_ABCD123_HEVC.MOV")]), "no shared embedded UUID");
+        Reject(() => LivePairs.Check(Path.Combine(root, "batch-001"), [new Asset("IMG_0011_ABCD123.JPG", "IMG_0022_ABCD123_HEVC.MOV")]), "no shared embedded UUID");
         Require(!File.Exists(Path.Combine(root, "batch-002.json")), "Pause failed");
         // Prepopulate a single matching remote file for the next batch.
         var partial = Directory.CreateDirectory(Path.Combine(dest, "batch-002"));

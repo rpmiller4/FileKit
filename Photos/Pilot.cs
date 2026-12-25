@@ -164,7 +164,7 @@ class Pilot(string root, Settings cfg, string accountId, ISource? source, Drive 
             Console.WriteLine($"[{new string('#', done / 5).PadRight(20)}] {done}/100 verified | {bytes / 1e6:F1} MB | ETA {clock.Elapsed * (100 - done) / done:hh\\:mm\\:ss}");
             if (stopAfter == i && done < 100) { Console.WriteLine("Paused. Run again to resume."); return; }
         }
-        if (action == "status") { Console.WriteLine($"{done}/100 previously verified | {bytes/1e6:F1} MB (local receipts only)"); return; }
+        if (action == "status") { Console.WriteLine($"{done}/100 previously verified | {bytes / 1e6:F1} MB (local receipts only)"); return; }
         Require(done == 100 && all.Count == 100 + live, "Incomplete pilot");
         Save(Path.Combine(root, $"complete-{DateTime.UtcNow.Ticks}.json"), new Receipt(DateTimeOffset.UtcNow, all));
         Console.WriteLine($"VERIFIED | 100 photos, {live} paired videos | SHA-256 and full remote readback");

@@ -1,0 +1,108 @@
+"""Reconcile each logical asset against the ZIP indexes and verified pilot references."""
+from pathlib import Path
+from collections import Counter
+from xml.etree import ElementTree
+import hashlib, json, re, sys, zipfile, sqlite3, time, csv
+
+home=Path(__file__).resolve().parents[1]
+settings=json.loads((home/'archive.settings.json').read_text(encoding='utf-8-sig'))
+state=home/'state/photos'
+def folder(dest): return state/hashlib.sha256(dest.encode()).hexdigest()[:16]
+root=folder(settings['destination'])
+pilot=folder(settings['pilot'])
+def load(f): return json.loads(f.read_text(encoding='utf-8-sig'))
+def ensure(ok,msg):
+    if not ok: raise ValueError(msg)
+uuid=re.compile(rb'[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}')
+def inspect(stream,meta,live):
+    h=hashlib.sha256()
+    ids=set()
+    tail=b''
+    n=0
+    xmp=meta['name'].endswith('.xmp')
+    xml=bytearray()
+    while data:=stream.read(1024**2):
+        h.update(data)
+        n+=len(data)
+        if xmp: xml.extend(data)
+        if live:
+            combined=tail+data
+            ids.update(x.lower() for x in uuid.findall(combined))
+            tail=combined[-35:]
+    ensure(h.hexdigest()==meta['sha256'] and n==meta['size'],'Member checksum or length mismatch')
+    if xmp: ensure(ElementTree.fromstring(xml).find('{http://www.w3.org/1999/02/22-rdf-syntax-ns#}RDF') is not None,'Unexpected sidecar root')
+    return ids
+
+def audit(partial=False):
+    plan=load(root/'selection.json')
+    ensure(plan['settings']==settings,'Settings changed')
+    paths={}
+    hashes={}
+    identifiers={}
+    assets=[]
+    review=[]
+    counts=Counter()
+    inspected=set()
+    for manifest in sorted(root.glob('part-???.json')):
+        m=load(manifest)
+        tag=manifest.stem
+        local=root/tag
+        if not partial:
+            ensure(load(root/(tag+'.checked.json'))['Files']==m['files'],'Invalid receipt')
+        with zipfile.ZipFile(local/(tag+'.zip')) as z:
+            ensure(json.loads(z.read('index.json'))==m['assets'],'Index mismatch')
+            names={'index.json'}
+            for asset in m['assets']:
+                idx=len(assets)
+                original=plan['assets'][idx]
+                ensure(original['id']==asset['id'],'Wrong asset order')
+                for key in ['filename','created','video']:
+                    ensure(asset[key]==original[key],'Metadata mismatch')
+                assets.append(asset)
+                refs=asset['files']
+                needed=set(original['parts'])
+                needed.update(k+'Xmp' for k in original['parts'] if k not in ('motion','editedMotion'))
+                ensure(set(refs)==needed,'Missing or extra version')
+                for role,entry in refs.items():
+                    counts[role]+=1
+                    if role in original['parts']:
+                        ensure(all(entry[k]==v for k,v in original['parts'][role].items()),'Changed source version')
+                    path,member,h=entry['path'],entry['member'],entry['sha256']
+                    loc=(path,member)
+                    ensure(hashes.setdefault(h,loc)==loc,'Duplicate content at two locations')
+                    ensure(paths.setdefault(loc,h)==h,'Conflicting location')
+                    if h in inspected: continue
+                    live=('motion' in refs or 'editedMotion' in refs) and not role.endswith('Xmp')
+                    if path.startswith(settings['pilot']+'/'):
+                        rel=path[len(settings['pilot'])+1:]
+                        ensure(re.fullmatch(r'batch-\d{3}/[^/\\]+',rel) and not member,'Invalid pilot location')
+                        stream=(pilot/rel).open('rb')
+                        counts['pilotReferences']+=1
+                    else:
+                        prefix=settings['destination']+'/'+tag+'/'
+                        ensure(path.startswith(prefix) and path[len(prefix):] in m['files'],'Invalid archive reference')
+                        if member:
+                            ensure(path.endswith('/'+tag+'.zip') and member in z.namelist(),'Missing ZIP member')
+                            names.add(member)
+                            stream=z.open(member)
+                        else: stream=(local/path[len(prefix):]).open('rb')
+                    with stream: identifiers[h]=inspect(stream,entry,live)
+                    inspected.add(h)
+                for role,still in [('motion','original'),('editedMotion','edited')]:
+                    if role not in refs: continue
+                    if still in refs and identifiers[refs[role]['sha256']] & identifiers[refs[still]['sha256']]:
+                        counts[role+'Paired']+=1
+                    else: review.append([idx+1,role,asset['filename']])
+            ensure(names==set(z.namelist()) and len(names)==len(z.namelist()),'Uncatalogued or duplicate member')
+    ensure(len(assets)==len(set(x['id'] for x in assets)),'Duplicate asset')
+    counts.update({'items':len(assets),'videos':sum(x['video'] for x in assets),'uniquePayloads':len(inspected),'review':len(review)})
+    print(dict(counts),flush=True)
+    if not partial:
+        ensure(len(assets)==settings['items'],'Incomplete')
+        out=root/('audit-'+str(time.time_ns())+'.json')
+        out.write_text(json.dumps(dict(counts=counts,review=review,assets=assets),indent=1),encoding='utf8')
+        print(out.name)
+    return counts
+
+if __name__=='__main__':
+    audit('--partial' in sys.argv)
