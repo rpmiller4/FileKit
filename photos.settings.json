@@ -1,0 +1,7 @@
+{
+  "Destination": "gdrive:FileKit-Photos/Pilot-001",
+  "BatchSize": 25,
+  "Transfers": 4,
+  "ReserveGiB": 10,
+  "Album": null
+}
