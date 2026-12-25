@@ -11,7 +11,19 @@ cache=state/'by-date'
 tree=cache/'files'
 dbfile=cache/'organized.sqlite'
 
-pace=runpy.run_path(str(home/'Photos/organizer_pace.py'))['Pace'](cfg,cache/'pace.sqlite')
+def primary_pressure():
+    try:
+        now=time.time()
+        for path in state.glob('*/telemetry.sqlite'):
+            if path.stat().st_mtime<now-900:continue
+            with contextlib.closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=0.3)) as db:
+                if db.execute("""select 1 from events where phase in ('limit','backoff')
+                              and at+max(300,coalesce(delay,0))>=? limit 1""",(now,)).fetchone():return True
+        return False
+    except (OSError,sqlite3.Error):
+        return True
+
+pace=runpy.run_path(str(home/'Photos/organizer_pace.py'))['Pace'](cfg,cache/'pace.sqlite',primary_pressure)
 def drive(*args):
     return pace.run(*args)
 
@@ -102,6 +114,11 @@ def source_package(r):
     return path,origin
 
 def extract(rows):
+    with contextlib.ExitStack() as stack:
+        unpack_group(rows,stack)
+
+def unpack_group(rows,stack):
+    archives={}
     packages={}
     for r in rows:
         key=r['package']
@@ -112,9 +129,10 @@ def extract(rows):
         package=packages[key]
         def unpack(temp):
             if r['zip_member']:
-                with zipfile.ZipFile(package) as z:
-                    check(z.getinfo(r['zip_member']).file_size==r['bytes'],'Wrong member size')
-                    with z.open(r['zip_member']) as source,temp.open('xb') as out:shutil.copyfileobj(source,out)
+                if key not in archives:archives[key]=stack.enter_context(zipfile.ZipFile(package))
+                z=archives[key]
+                check(z.getinfo(r['zip_member']).file_size==r['bytes'],'Wrong member size')
+                with z.open(r['zip_member']) as source,temp.open('xb') as out:shutil.copyfileobj(source,out)
             else:
                 with package.open('rb') as source,temp.open('xb') as out:shutil.copyfileobj(source,out)
         ensure_file(tree/relative(r),r['bytes'],r['sha256'],unpack)

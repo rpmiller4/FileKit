@@ -82,11 +82,55 @@ class Tests(unittest.TestCase):
                 self.assertEqual(db.execute('select count(*) from organized').fetchone()[0],1)
                 with self.assertRaises(ValueError):work(db,'run',[dict(row,sha256='different')])
 
+    def test_organizer_zip_reuse(self):
+        import zipfile,hashlib
+        extract=runpy.run_path(str(source/'organize.py'))['extract']
+        with tempfile.TemporaryDirectory() as tmp:
+            cache=pathlib.Path(tmp)
+            path=cache/'sample.zip'
+            rows=[]
+            with zipfile.ZipFile(path,'x') as z:
+                for name in ('a','b'):
+                    z.writestr(name,name.encode())
+                    rows.append(dict(package='one',package_size=1,zip_member=name,bytes=1,
+                                     sha256=hashlib.sha256(name.encode()).hexdigest()))
+            with patch.dict(extract.__globals__,cache=cache,tree=cache/'files',
+                            relative=lambda r:r['zip_member'],source_package=lambda r:(path,'fixture')):
+                with patch.object(zipfile,'ZipFile',wraps=zipfile.ZipFile) as opened:
+                    extract(rows)
+                    opened.assert_called_once()
+                self.assertEqual((cache/'files'/'b').read_bytes(),b'b')
+                with self.assertRaisesRegex(ValueError,'mismatch'):
+                    extract([dict(rows[0],sha256='bad')])
+
+    def test_organizer_yields(self):
+        import sqlite3,time
+        api=runpy.run_path(str(source/'organize.py'))
+        guard=api['primary_pressure']
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            (root/'folder').mkdir()
+            with patch.dict(guard.__globals__,state=root),closing(sqlite3.connect(root/'folder/telemetry.sqlite')) as db:
+                db.execute('create table events(phase,at,delay)')
+                db.execute("insert into events values('limit',?,0)",(time.time()-400,))
+                db.commit()
+                self.assertFalse(guard())
+                db.execute("insert into events values('backoff',?,30)",(time.time(),))
+                db.commit()
+                self.assertTrue(guard())
+                pace=type(api['pace'])(api['cfg'],root/'test.sqlite',guard)
+                with patch('subprocess.run',return_value=SimpleNamespace(returncode=0,stdout=b'',stderr=b'')) as proc:
+                    pace.run('copy','source','target','--immutable','--ignore-existing')
+                    cmd=proc.call_args.args[0]
+                    self.assertEqual((pace.workers,pace.tps),(2,3))
+                    self.assertEqual(cmd[cmd.index('--bwlimit')+1],'10M')
+
     def test_adaptive_organizer(self):
         import json,sqlite3
         from unittest.mock import Mock
         mod=runpy.run_path(str(source/'organizer_pace.py'))
         config=json.loads((source.parent/'organize.settings.json').read_text())
+        config.update(transfers=4,transactionsPerSecond=6,cleanBatchesToIncrease=2)
         ok=SimpleNamespace(returncode=0,stdout=b'OK',stderr=b'')
         limit=SimpleNamespace(returncode=1,stdout=b'',stderr=b'HTTP 429 Too Many Requests Retry-After: 45')
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,14 +149,14 @@ class Tests(unittest.TestCase):
             pace.batch_ok()
             self.assertEqual((pace.workers,pace.tps),(3,4))
             for _ in range(30):pace.batch_ok()
-            self.assertEqual((pace.workers,pace.tps),(6,8))
+            self.assertEqual((pace.workers,pace.tps),(8,8))
             with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute('select status from operations order by rowid').fetchall(),[('throttle',),('ok',)])
             recovered=SimpleNamespace(returncode=0,stdout=b'OK',stderr=b'Error 403 userRateLimitExceeded')
             with patch.object(mod['subprocess'],'run',return_value=recovered) as proc:
                 self.assertEqual(pace.run('lsjson'),b'OK')
                 self.assertEqual(proc.call_count,1)
-                self.assertEqual((pace.workers,pace.tps),(3,4))
+                self.assertEqual((pace.workers,pace.tps),(4,4))
             self.assertEqual(mod['classify'](b'storageQuotaExceeded')[0],'access-or-quota')
             self.assertEqual(mod['classify'](b'i/o timeout')[0],'transient')
             with self.assertRaises(ValueError):pace.run('copy','a','b')

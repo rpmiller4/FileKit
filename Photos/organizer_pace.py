@@ -13,7 +13,10 @@ def classify(stderr):
     return 'ok',0
 
 class Pace:
-    def __init__(self,cfg,path):
+    def __init__(self,cfg,path,pressure=None):
+        self.pressure=pressure
+        self.upload=cfg.get('uploadMiBPerSecond',10)
+        if not isinstance(self.upload,int) or not 1<=self.upload<=20:raise ValueError('Invalid upload cap')
         self.workers=cfg['transfers']
         self.tps=cfg['transactionsPerSecond']
         self.max_workers=cfg['maxTransfers']
@@ -57,10 +60,17 @@ class Pace:
             delay=self.until-time.time()
             if delay>0:time.sleep(delay)
             self.until=0
+            if self.pressure and self.pressure():
+                self.workers=min(self.workers,2)
+                self.tps=min(self.tps,3)
+                self.dirty=True
+                self.clean=0
+                print('Organizer yielding to primary Drive traffic',flush=True)
             workers,tps=self.workers,self.tps
             cmd=['rclone',*map(str,args),'--transfers',str(workers),'--checkers',str(workers),
                  '--tpslimit',str(tps),'--tpslimit-burst','1','--timeout','90s','--contimeout','20s',
                  '--retries','1','--low-level-retries','3','--log-level','DEBUG','--stats','0']
+            if op=='copy':cmd.extend(['--bwlimit',str(self.upload)+'M'])
             start=time.monotonic()
             p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             status,hint=classify(p.stderr)
