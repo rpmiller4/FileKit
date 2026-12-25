@@ -9,6 +9,15 @@ source=pathlib.Path(__file__).parent
 m=runpy.run_path(str(source/'stage.py'))
 globals_=m['event'].__globals__
 class Tests(unittest.TestCase):
+    def test_shared_still_before_live(self):
+        hashes=runpy.run_path(str(source/'audit.py'))['pairing_hashes']
+        still=dict(sha256='shared')
+        first=dict(assets=[dict(files=dict(edited=still,original=dict(sha256='other')))])
+        later=dict(assets=[dict(files=dict(edited=still,editedMotion=dict(sha256='movie'),
+                                           editedXmp=dict(sha256='sidecar')))])
+        for parts in ([first,later],[later,first]):
+            self.assertEqual(hashes(iter(parts)),{'shared','movie'})
+
     def test_unpaired_rendition_guard(self):
         candidate=runpy.run_path(str(source/'audit.py'))['rendition_candidate']
         refs={k:dict(sha256=k) for k in ('original','motion','edited','editedMotion')}

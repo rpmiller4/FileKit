@@ -55,6 +55,12 @@ def verify_rendition(refs):
         return json.loads(p.stdout)
     except (OSError,subprocess.SubprocessError,ValueError):return None
 
+def pairing_hashes(parts):
+    # A still can appear in an earlier non-Live asset and be stored only once.
+    return {entry['sha256'] for part in parts for asset in part['assets']
+            for refs in [asset['files']] if 'motion' in refs or 'editedMotion' in refs
+            for role,entry in refs.items() if not role.endswith('Xmp')}
+
 def audit(partial=False):
     plan=load(root/'selection.json')
     ensure(plan['settings']==settings,'Settings changed')
@@ -66,8 +72,9 @@ def audit(partial=False):
     renditions=[]
     counts=Counter()
     inspected=set()
-    for manifest in sorted(root.glob('part-???.json')):
-        m=load(manifest)
+    parts=[(p,load(p)) for p in sorted(root.glob('part-???.json'))]
+    paired=pairing_hashes(m for _,m in parts)
+    for manifest,m in parts:
         tag=manifest.stem
         local=root/tag
         if not partial:
@@ -95,7 +102,7 @@ def audit(partial=False):
                     ensure(hashes.setdefault(h,loc)==loc,'Duplicate content at two locations')
                     ensure(paths.setdefault(loc,h)==h,'Conflicting location')
                     if h in inspected: continue
-                    live=('motion' in refs or 'editedMotion' in refs) and not role.endswith('Xmp')
+                    live=h in paired
                     if path.startswith(settings['pilot']+'/'):
                         rel=path[len(settings['pilot'])+1:]
                         ensure(re.fullmatch(r'batch-\d{3}/[^/\\]+',rel) and not member,'Invalid pilot location')
