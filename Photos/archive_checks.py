@@ -130,6 +130,17 @@ class Tests(unittest.TestCase):
             self.assertEqual((totals['download'],totals['sourceMB'],totals['apple429']),(9,3,1))
             self.assertEqual(totals['copy'],2)
 
+    def test_staging_metrics(self):
+        import sqlite3
+        api=runpy.run_path(str(source/'pipeline.py'))
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.execute('create table events(batch,phase,at,seconds,bytes,status,workers)')
+            db.executemany('insert into events values(?,?,?,?,?,?,?)',[
+                (1,'download',10,5,1000000,'ok',4),(1,'download',13,6,2000000,'ok',5),
+                (1,'stage',15,11,3000000,'ok',1),(2,'download',20,4,4000000,'ok',8)])
+            t=api['staging'](db)
+            self.assertEqual((t['download'],t['sourceMB'],t['stage'],t['peak'],t['parts']),(8,3,11,5,1))
+
     def test_date_rates(self):
         rates=runpy.run_path(str(source/'dashboard.py'))['rates']
         self.assertIsNone(rates([],100))
@@ -268,9 +279,12 @@ class Tests(unittest.TestCase):
     def test_governor(self):
         g=m['Governor']()
         self.assertEqual(g.adjust(True,1,9),9)
-        self.assertEqual(g.limit,1)
+        self.assertEqual(g.limit,2)
         for _ in range(200):g.adjust(False)
-        self.assertEqual(g.limit,m['cfg']['workers'])
+        self.assertEqual(g.limit,2)
+        g.pause=0
+        for _ in range(400):g.adjust(False)
+        self.assertEqual(g.limit,g.maximum)
     def test_no_repeat_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             path=pathlib.Path(directory)/'one.json'
@@ -279,8 +293,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(m['load'](path),{'id':1})
     def test_concurrent_event_stress(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(globals_,root=pathlib.Path(temp)):
-            def log(i):m['event'](1,'fixture',str(i),m['now'](),10,'ok')
-            with ThreadPoolExecutor(4) as pool:list(pool.map(log,range(1200)))
+            def log(i):m['event'](1,'download',str(i),m['now'](),10,'ok')
+            with ThreadPoolExecutor(8) as pool:list(pool.map(log,range(1199)))
+            m['event'](1,'seal','done',m['now'](),0,'ok')
             with closing(m['db']()) as db:
                 self.assertEqual(db.execute('select count(distinct item) from events').fetchone()[0],1200)
                 self.assertEqual(db.execute('pragma integrity_check').fetchone()[0],'ok')
@@ -297,11 +312,39 @@ class Tests(unittest.TestCase):
         asset.download.side_effect=[blocked,requests.Timeout(),ok]
         g=m['Governor']()
         log=MagicMock()
-        with patch.dict(globals_,event=log,governor=g),patch.object(g,'wait'):
+        clock=[1000]
+        def advance(timeout):clock[0]+=timeout
+        with patch.dict(globals_,event=log,governor=g,now=lambda:clock[0]),patch.object(g.lock,'wait',side_effect=advance):
             _,payload=m['media']((1,asset,'original',meta,'folder'))
+            self.assertEqual((clock[0],g.active),(1019,0))
             self.assertEqual(payload,b'bytes')
             self.assertEqual([c.args[5] for c in log.call_args_list],['http-429','timeout','ok'])
             self.assertEqual(g.limit,1)
+    def test_parallel_archive(self):
+        import zipfile,hashlib,json
+        from threading import Event
+        signal=Event()
+        group=[dict(id=str(i),filename=str(i),created='2020',video=False,
+                    parts={'original':dict(size=4,name=str(i)+'.jpg')}) for i in range(24)]
+        def component(job):
+            if job[1]==0:self.assertTrue(signal.wait(4))
+            if job[1]==5:signal.set()
+            return hashlib.sha256(b'data').hexdigest(),b'data',b'<x/>'
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            with patch.dict(globals_,root=root,component=component):
+                m['prepare'](1,group,{str(i):i for i in range(24)},{})
+                with zipfile.ZipFile(root/'part-001/part-001.zip') as z:
+                    rows=json.loads(z.read('index.json'))
+                    self.assertEqual([r['id'] for r in rows],[str(i) for i in range(24)])
+                    self.assertEqual(len(z.namelist()),3)
+                    self.assertTrue(all(r['files']['original']['member']=='0/0.jpg' for r in rows))
+                with patch.dict(globals_,validate_zip=lambda _:m['require'](False,'CRC failure')):
+                    with self.assertRaisesRegex(ValueError,'CRC failure'):
+                        m['prepare'](2,group,{str(i):i for i in range(24)},{})
+                self.assertFalse((root/'part-002.json').exists())
+                self.assertFalse((root/'part-002').exists())
+
     def test_bounded(self):
         items=[{'parts':{'original':{'size':1000}}} for _ in range(1000)]
         groups=list(m['batches'](items))

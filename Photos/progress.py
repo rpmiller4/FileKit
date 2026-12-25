@@ -208,6 +208,8 @@ def report(view='summary',page=0):
         limits=f'  Primary   {slots} transfers   {tps[4:]} HTTP/s cap   {throttles} throttles'
         if delay:limits+=f'   Backoff {delay}s'
     lines=lines[:-3]+[color(95,lead),limits,speeds_line,*org,buffer]
+    source_line=pipeline['live'](upcoming,connect,num+1) or pipeline['live'](root,connect,num)
+    if source_line:lines.insert(lines.index(speeds_line),source_line)
     if view=='months' and detail:
         size=max(1,height-len(org)-4)
         pages=max(1,(len(detail)-2)//size+1)

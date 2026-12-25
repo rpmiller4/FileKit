@@ -1,0 +1,7 @@
+{
+  "initialDownloads": 4,
+  "maxDownloads": 8,
+  "successesPerIncrease": 40,
+  "prefetchItems": 16,
+  "prefetchMiB": 192
+}
