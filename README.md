@@ -27,3 +27,9 @@ A mismatch, missing checksum, extra Drive file or changed local inventory needs 
 For a separate iPhone archive copy settings.example.json to photos.local.json. Point source at a fully downloaded local export of originals and choose a unique Drive folder. Add --settings photos.local.json to each command except tests. Keep both the still and video for Live Photos, plus any sidecars. Check counts against the phone and open downloaded samples before upgrading. FileKit cannot inspect a phone or iCloud library directly.
 
 Leave manifest null for new exports. For a precomputed list set manifest to a relative filename and manifest_entries to its expected line count. Each line contains a SHA-256 hex digest, two spaces and the relative path with forward slashes. Other files get hashed when their batch starts. Keep local settings, inventories, logs and receipts private.
+
+## Optional Windows x64 photo tools
+
+Run .\Setup-Photos.ps1 to inspect prerequisites. Use .\Setup-Photos.ps1 -InstallMissing to install missing rclone via WinGet and fetch the pinned icloudpd 1.36.2 executable from its GitHub release. The script checks the local download against the release SHA-256. An existing icloudpd on PATH is reported and left alone. Setup does not sign in, read photos, configure remotes or start a transfer.
+
+Use icloudpd in its default copy mode only. Keep credentials and cookies outside the archive. Start with a small export containing a Live Photo, an edited image and a video. Check the originals and companion files before uploading. Each completed export needs a separate fixed source folder and unique destination with its own settings. Do not point FileKit at an actively changing download directory. A verified batch confirms the exported bytes only. Library-wide reconciliation and automatic batch scheduling are pending.
