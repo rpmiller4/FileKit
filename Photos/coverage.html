@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FileKit · Photo timeline</title>
+<style>
+:root{color-scheme:light dark;--paper:#f5f6f3;--surface:white;--ink:#142d32;--quiet:#51666a;--line:#dce3df;--done:#08786a;--pending:#db932b;--nostage:#8794a9;--ghost:#e9eeeb;--faint:#e2f1eb}
+@media(prefers-color-scheme:dark){:root{--paper:#112324;--surface:#193132;--ink:#eff9f4;--quiet:#b7ccc7;--line:#345150;--done:#58ceb0;--pending:#edb85f;--nostage:#acbcd5;--ghost:#294646;--faint:#284c44}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:4vw 3vw}h1{font-size:clamp(26px,4vw,46px);font-weight:610;letter-spacing:-1.7px;margin:12px 0 2px}p{color:var(--quiet);margin:4px 0 18px}.top,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.brand{font-weight:720;letter-spacing:2px;font-size:12px;color:var(--done)}small,.small{color:var(--quiet);font-size:13px}button,select{font:inherit;color:inherit;cursor:pointer;background:var(--surface);padding:7px 12px;border:1px solid var(--line);border-radius:9px}button:hover,button[aria-pressed=true]{background:var(--faint);color:var(--done)}button:disabled{cursor:default;opacity:.55}.sheet{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:clamp(15px,3vw,32px);margin-top:18px}.metric{font-size:clamp(20px,3.1vw,34px);font-weight:600;letter-spacing:-1px;color:var(--done)}#period{font-weight:620;font-size:19px}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px}.levels{display:flex;gap:5px;flex-wrap:wrap}#chart{display:flex;align-items:stretch;height:226px;gap:4px;margin:22px 0 12px;border-bottom:1px solid var(--line)}.bin{flex:1;min-width:0;padding:0;border:0;background:transparent;border-radius:4px 4px 0 0;display:flex;justify-content:end;align-items:center;flex-direction:column}.bin span{font-size:12px;margin-bottom:4px}.bin i{width:90%;max-width:130px;display:block}.bin:disabled{background:repeating-linear-gradient(135deg,transparent,transparent 6px,var(--ghost) 6px,var(--ghost) 7px)}#axis{display:flex;gap:4px;color:var(--quiet);font-size:11px;text-align:center}#axis div{flex:1;min-width:0}#detail{margin:14px 0;color:var(--quiet);min-height:25px}.replay{border-top:1px solid var(--line);margin-top:16px;padding-top:18px}input{width:100%;accent-color:var(--done);margin:14px 0}summary{cursor:pointer}#list{max-height:390px;overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}td,th{padding:10px 6px;border-bottom:1px solid var(--line)}th{background:var(--surface);position:sticky;top:0;color:var(--quiet);font-weight:540}td button{min-width:88px}.done{color:var(--done)}.spacer{height:18px}#summary{font-size:15px}footer{margin:17px 0;font-size:13px;color:var(--quiet)}
+@media(max-width:640px){.bin span{display:none}#axis{font-size:10px}#chart{height:165px}#chart,#axis{gap:1px}button,select{font-size:14px;min-height:40px}td,th{padding:7px 3px}td button{min-width:0;padding:4px 6px}table{font-size:12px}}
+</style></head>
+<body><main>
+<header class="top"><div class="brand">FILEKIT &nbsp; / &nbsp; PHOTO ARCHIVE</div><small id="extent"></small></header>
+<h1>Photo timeline</h1>
+<p>Explore capture dates, then replay when Drive copies were verified.</p>
+<nav><div class="levels" id="levels"></div><select id="kind" aria-label="Media type"><option>All media</option><option>Photo</option><option>Live Photo</option><option>Video</option></select></nav>
+<section class="sheet">
+<div class="row"><div><div id="period"></div><div id="summary" aria-live="polite"></div></div><div class="metric" id="fraction"></div></div>
+<div class="spacer"></div>
+<div class="row"><div class="legend"><span style="--c:var(--done)">Drive verified</span><span style="--c:var(--pending)">Awaiting verification</span><span style="--c:var(--nostage)">Not staged</span></div><button id="back">Zoom out</button></div>
+<div id="chart"></div><div id="axis"></div><div id="detail"></div>
+<div class="replay"><div class="row"><label for="replay">Verification history</label><strong id="moment"></strong></div><input type="range" min="0" id="replay" step="1"><div class="row"><small id="first">Before first receipt</small><button id="latest">Latest receipt</button></div></div>
+</section>
+<section class="sheet"><div class="row"><strong id="caption"></strong><small>Choose a period to see its contents</small></div><div id="list"></div></section>
+<footer>Coverage is limited to the selected items. Hatched periods contain no items in this selection. Capture dates use the export’s time zone. Verification times use this device’s clock. History replays Drive receipts against the current local inventory. A verified item includes all of its archived components.</footer>
+</main>
+<script>
+const data=/*DATA*/[];
+const $=id=>document.getElementById(id), num=n=>n.toLocaleString('en-US'), labels=['Years','Months','Days','Hours','Items'], lengths=[4,7,10,13,19];
+const times=[...new Set(data.map(x=>x.verified).filter(Boolean))].sort((a,b)=>a-b).filter((v,i,a)=>i===a.length-1||a[i+1]-v>1000);
+const dt=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+const days=data.map(d=>d.date.slice(0,10)).sort();
+$('extent').textContent=days[0]+' – '+days.at(-1)+' · '+num(data.length)+' selected';
+const slider=$('replay');slider.max=times.length;slider.value=times.length;
+let level=2,prefix='',trail=[];
+const fmt=s=>s.length===4?s:s.length===7?new Date(s+'-01T12:00').toLocaleString('en-US',{month:'long',year:'numeric'}):s.length===13?s+':00':s;
+const ok=x=>!!x.verified&&x.verified<=(times[Number(slider.value)-1]||0);
+function groups(rows){
+ let bins=new Map();
+ if(!rows.length)return [];
+ if(level===4)return rows.map(r=>[r.date,[r]]);
+ let len=lengths[level],keys=rows.map(x=>x.date.slice(0,len)).sort();
+ let date=new Date(keys[0].slice(0,4)+'-01-01T00:00:00Z');
+ if(level>0)date.setUTCMonth(Number(keys[0].slice(5,7))-1);
+ if(level>1)date.setUTCDate(Number(keys[0].slice(8,10)));
+ if(level>2)date.setUTCHours(Number(keys[0].slice(11,13)));
+ let key=()=>date.toISOString().replace('T',' ').slice(0,len);
+ while(key()<=keys.at(-1)&&bins.size<400){
+  bins.set(key(),[]);
+  if(level===0)date.setUTCFullYear(date.getUTCFullYear()+1);
+  if(level===1)date.setUTCMonth(date.getUTCMonth()+1);
+  if(level===2)date.setUTCDate(date.getUTCDate()+1);
+  if(level===3)date.setUTCHours(date.getUTCHours()+1);
+ }
+ for(let x of rows){let k=x.date.slice(0,len);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(x)}
+ return [...bins];
+}
+function nav(l,p){trail.push([level,prefix]);level=l;prefix=p;draw()}
+function renderBin(k,x,i,n,max){
+ const b=document.createElement('button'), tick=document.createElement('div'), v=x.filter(ok).length,wait=x.filter(r=>!ok(r)&&r.batch).length;
+ b.className='bin';b.disabled=!x.length;
+ let text=fmt(k)+' · '+v+' / '+x.length+' verified';
+ if(level===4)text='Item '+x[0].n+' · '+x[0].kind+' · '+text;
+ b.setAttribute('aria-label',text);b.onfocus=b.onmouseenter=()=>$('detail').textContent=text;
+ b.onclick=()=>{if(level<4)nav(level+1,k);else {let row=$('item'+x[0].n);row.scrollIntoView({block:'nearest'});row.querySelector('details').open=true}};
+ if(n<32&&x.length){let s=document.createElement('span');s.textContent=level===4?'#'+x[0].n:x.length;b.append(s)}
+ for(let [count,color] of [[x.length-v-wait,'nostage'],[wait,'pending'],[v,'done']]){
+  let mark=document.createElement('i');mark.style.height=(count/max*82)+'%';mark.style.background='var(--'+color+')';b.append(mark)
+ }
+ let skip=Math.ceil(n/Math.max(2,Math.floor($('chart').clientWidth/48)));
+ tick.textContent=i%skip?'':level===0?k:level===1?k.slice(5):level===2?k.slice(5):level===3?k.slice(11)+':00':k.slice(11,16);
+ $('chart').append(b);$('axis').append(tick)
+}
+function draw(){
+ let rows=data.filter(x=>x.date.startsWith(prefix)&&($('kind').selectedIndex===0||x.kind===$('kind').value)).sort((a,b)=>a.date.localeCompare(b.date));
+ let bins=groups(rows),v=rows.filter(ok).length;
+ $('period').textContent=prefix?fmt(prefix):'All selected dates';
+ $('summary').textContent=num(v)+' of '+num(rows.length)+' verified · '+(rows.reduce((a,b)=>a+b.bytes,0)/1e9).toFixed(2)+' GB of media';
+ $('fraction').textContent=rows.length?(100*v/rows.length).toFixed(1)+'%':'No items';
+ $('moment').textContent=slider.value==='0'?'Before verification':dt(times[slider.value-1]);
+ $('first').textContent='Checkpoint '+slider.value+' of '+times.length+' · '+num(data.filter(ok).length)+' verified overall';
+ $('levels').replaceChildren();
+ labels.forEach((l,i)=>{let b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',level===i);
+ b.disabled=i>=3&&prefix.length<(i===3?10:13)&&level!==i;b.onclick=()=>{if(level!==i)nav(i,i>0?prefix.slice(0,lengths[i-1]):'')};$('levels').append(b)});
+ $('back').disabled=!trail.length&&level===0;
+ $('chart').replaceChildren();$('axis').replaceChildren();
+ $('detail').textContent=rows.length?(level===4?'Select a bar for item details.':'Bar height shows item count. Select a bar to zoom in.'):'No matching items here. Zoom out or change media type.';
+ let max=Math.max(1,...bins.map(b=>b[1].length)); bins.forEach(([k,x],i)=>renderBin(k,x,i,bins.length,max));
+ $('caption').textContent=labels[level]+' · '+bins.filter(b=>b[1].length).length+' with media';
+ let out=level===4?'<tr><th>Item</th><th>Captured</th><th>Media</th><th>Drive</th></tr>':'<tr><th>Period</th><th>Photos</th><th>Live</th><th>Videos</th><th>Verified</th></tr>';
+ bins.forEach(([k,x],i)=>{
+ if(!x.length)return;
+ if(level===4){let r=x[0];out+='<tr id="item'+r.n+'"><td><details><summary>#'+r.n+'</summary>'+ (r.batch||'Not staged')+'<br>'+(r.bytes/1e6).toFixed(2)+' MB<br>'+(r.edited?'Edited still included':'Original')+(r.motionEdit?' · Adjusted clip':'')+'</details></td><td>'+r.date.slice(11)+'</td><td>'+r.kind+'</td><td>'+(ok(r)?dt(r.verified):'Pending')+'</td></tr>'}
+ else out+='<tr><td><button data-i="'+i+'">'+fmt(k)+'</button></td>'+['Photo','Live Photo','Video'].map(t=>'<td>'+x.filter(r=>r.kind===t).length+'</td>').join('')+'<td class="done">'+x.filter(ok).length+' / '+x.length+'</td></tr>'
+ });
+ $('list').innerHTML='<table>'+out+'</table>'; $('list').scrollTop=0;
+ $('list').querySelectorAll('button').forEach(b=>b.onclick=()=>nav(level+1,bins[Number(b.dataset.i)][0]))
+}
+$('back').onclick=()=>{if(trail.length)[level,prefix]=trail.pop();else {level=Math.max(0,level-1);prefix=''}draw()};
+$('kind').onchange=slider.oninput=draw;$('latest').onclick=()=>{slider.value=slider.max;draw()};
+window.onresize=draw;draw();
+</script></html>

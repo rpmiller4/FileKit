@@ -43,3 +43,9 @@ The private directory state/photos under the destination hash contains selection
 Only sealed batches are sent. On an interrupted acquisition an unfinished batch is re-acquired. Failed work remains in private .pending or .partial paths for inspection. These files are not part of the archive. Resume rechecks sealed local packages and current Drive hashes, skipping a prior readback only when its receipt and hashes agree. Verification reads back all archive objects. Unresolved UUID matches are listed in the audit for manual review. A shared UUID is evidence of pairing, not a playback test.
 
 Offline checks use .tools/session/Scripts/python.exe -I Photos/archive_checks.py and the pilot tests in Photos/README.md.
+
+## Photo timeline
+
+Run Archive-Timeline.cmd or dotnet run --project Photos -c Release -- archive timeline. The console prints the path to Coverage.html in the private state folder. Open it in a browser. New archive runs also regenerate this offline snapshot after verified groups. Reload the page after a new checkpoint. The output contains capture dates and item numbers, so keep it private.
+
+Choose a period to move from yearly or monthly totals through days and hours to individual items. Expand an item to see its part, size and available edits. Use verification history to replay progress or jump to the latest receipt. This records verified coverage within this sample, not the entire library. No captured images, filenames, precise locations or account IDs are embedded.

@@ -83,6 +83,7 @@ class Archive
     }
     public void Execute(string command)
     {
+        if (command == "timeline") { Coverage.Write(home, root); return; }
         if (command == "audit") { Run(python, ["-I", Path.Combine(home, "Photos/audit.py")], root); return; }
         if (command == "status") { Run(python, ["-I", Path.Combine(home, "Photos/events.py"), root], root); return; }
         bool verify = command == "verify";
@@ -188,7 +189,10 @@ class Archive
                 if (++healthy >= 2) { transfers = Math.Min(cfg.driveTransfers, transfers + 1); healthy = 0; }
             }
             else { prior += count; priorBytes += bytes; }
-            done += count; total += bytes;
+            done += count;
+            total += bytes;
+            try { Coverage.Write(home, root); }
+            catch (IOException) { Console.WriteLine("Timeline update deferred. Run archive timeline when ready."); }
             var timing = DateTimeOffset.UtcNow;
             if (estimateSize == 0)
             {
