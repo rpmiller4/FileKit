@@ -49,7 +49,7 @@ static class IO
         p.StandardInput.Close();
         string result = capture ? p.StandardOutput.ReadToEnd() : "";
         p.WaitForExit();
-        Require(p.ExitCode == 0, $"{Path.GetFileName(exe)} exited {p.ExitCode}. Retain state and resume. For Apple authentication run SignIn-Photos.ps1.");
+        Require(p.ExitCode == 0, $"{Path.GetFileName(exe)} exited {p.ExitCode}. Retain state and resume. Review the preceding error before retrying.");
         return result;
     }
 }
@@ -62,10 +62,18 @@ interface ISource
 class Apple(string home, string state, Account account, Settings settings) : ISource
 {
     readonly string exe = Path.Combine(home, ".tools", "icloudpd-1.36.2-windows-amd64.exe");
+    bool checkedSession;
     string Invoke(int recent, string[] excluded, string dir, bool preview)
     {
         IO.Require(IO.Hash(exe).Sha256 == "41a3767accdb72d336faa0ef61c1739fd309c6cd1b0ea0f44ba598df3398349f", "Downloader checksum failed");
-        List<string> args = ["--password-provider", "parameter", "--no-progress-bar", "--log-level", "error"];
+        IO.Require(Regex.IsMatch(account.cookies, "^cookies-[0-9a-f]{32}$"), "Invalid Apple session path");
+        var helper = Path.Combine(home, ".tools", "session", "Scripts", "python.exe");
+        if (!checkedSession && !account.adp && File.Exists(helper))
+        {
+            IO.Run(helper, ["-I", Path.Combine(home, "Renew-Photos.py")], state);
+            checkedSession = true;
+        }
+        List<string> args = ["--mfa-no-auto-push", "--password-provider", "parameter", "--no-progress-bar", "--log-level", "error"];
         if (preview) args.Add("--only-print-filenames");
         args.AddRange(["--username",account.email,"--cookie-directory",Path.Combine(state,account.cookies),
             "--directory",dir,"--recent",recent.ToString(),"--skip-videos","--size","original",
@@ -75,15 +83,22 @@ class Apple(string home, string state, Account account, Settings settings) : ISo
         if (!string.IsNullOrEmpty(settings.Album)) args.AddRange(["--album", settings.Album]);
         foreach (var item in excluded) args.AddRange(["--exclude-filename", item.Replace("[", "[[]")]);
         IO.Require(args.Sum(s => s.Length + 3) < 30000, "Selection too large. Use a smaller album.");
+        if (File.Exists(helper))
+        {
+            // Only a bounded, frozen sample may proceed during library indexing.
+            return IO.Run(helper, ["-I", Path.Combine(home, "Pilot-Download.py"), .. args], state, preview);
+        }
         return IO.Run(exe, args, state, preview);
     }
     public Asset[] Preview(int recent, string[] excluded)
     {
         var dir = Path.Combine(state, "preview-" + Guid.NewGuid().ToString("N"));
         var output = Invoke(recent, excluded, dir, true);
-        var names = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(line =>
+        var names = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => !Regex.IsMatch(line, @"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d WARNING\s+Library .*indexing"))
+            .Select(line =>
         {
-            IO.Require(Path.GetDirectoryName(line) == dir, "Unexpected preview output. Refresh sign-in.");
+            IO.Require(Path.GetDirectoryName(line) == dir, "Unexpected preview output. Stopped before accepting an unrecognized path.");
             return Path.GetFileName(line);
         });
         return Parse(names);

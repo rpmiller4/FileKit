@@ -101,7 +101,7 @@ class Pilot(string root, Settings cfg, string accountId, ISource? source, Drive 
     public void Execute(string action, int? stopAfter = null)
     {
         Require(cfg.BatchSize is >= 1 and <= 100 && cfg.Transfers is >= 1 and <= 8 && cfg.ReserveGiB >= 1, "Invalid photo settings");
-        using var guard = File.Open(Path.Combine(root, "running.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var guard = action == "status" ? null : File.Open(Path.Combine(root, "running.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var verify = action == "verify";
         Require(File.Exists(PlanFile) || action == "run", "No saved pilot yet. Run the pilot first.");
         if (action != "status") drive.Ready(cfg.Destination);
@@ -118,7 +118,17 @@ class Pilot(string root, Settings cfg, string accountId, ISource? source, Drive 
             string local = Path.Combine(root, label), frozen = local + ".json", receipt = local + ".verified.json";
             if (action == "status")
             {
-                if (File.Exists(receipt)) done += group.Length;
+                if (File.Exists(receipt))
+                {
+                    var batch = Read<Receipt>(receipt);
+                    Compare(batch.Files, Read<Dictionary<string, Entry>>(frozen));
+                    done += group.Length;
+                    bytes += batch.Files.Values.Sum(e => e.Size);
+                    Console.WriteLine($"{label} | {batch.Files.Count} files verified {batch.CheckedUtc.LocalDateTime:g}");
+                }
+                else if (File.Exists(frozen)) Console.WriteLine($"{label} | staged, pending Drive verification");
+                else if (Directory.EnumerateDirectories(root, label + "-attempt-*").Any())
+                    Console.WriteLine($"{label} | download started, no sealed inventory yet");
                 continue;
             }
             var names = Names(group);
@@ -144,6 +154,7 @@ class Pilot(string root, Settings cfg, string accountId, ISource? source, Drive 
             var expected = Read<Dictionary<string, Entry>>(frozen);
             Compare(expected, Snapshot(local, names));
             if (File.Exists(receipt)) Compare(Read<Receipt>(receipt).Files, expected);
+            LivePairs.Check(local, group);
             drive.Transfer(local, cfg.Destination + "/" + label, expected, verify);
             Compare(expected, Snapshot(local, names));
             if (!File.Exists(receipt)) Save(receipt, new Receipt(DateTimeOffset.UtcNow, expected));
@@ -153,7 +164,7 @@ class Pilot(string root, Settings cfg, string accountId, ISource? source, Drive 
             Console.WriteLine($"[{new string('#', done / 5).PadRight(20)}] {done}/100 verified | {bytes / 1e6:F1} MB | ETA {clock.Elapsed * (100 - done) / done:hh\\:mm\\:ss}");
             if (stopAfter == i && done < 100) { Console.WriteLine("Paused. Run again to resume."); return; }
         }
-        if (action == "status") { Console.WriteLine($"{done}/100 previously verified (local receipts only)"); return; }
+        if (action == "status") { Console.WriteLine($"{done}/100 previously verified | {bytes/1e6:F1} MB (local receipts only)"); return; }
         Require(done == 100 && all.Count == 100 + live, "Incomplete pilot");
         Save(Path.Combine(root, $"complete-{DateTime.UtcNow.Ticks}.json"), new Receipt(DateTimeOffset.UtcNow, all));
         Console.WriteLine($"VERIFIED | 100 photos, {live} paired videos | SHA-256 and full remote readback");
