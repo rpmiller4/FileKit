@@ -157,6 +157,19 @@ def main():
     tree.mkdir(parents=True,exist_ok=True)
     with (cache/'worker.lock').open('a+b') as lock,contextlib.closing(sqlite3.connect(dbfile,timeout=30)) as c:
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        if sys.stdout.isatty():
+            # Keep a timed session log for console starts as well as redirected jobs.
+            console=sys.stdout
+            class Mirror:
+                def __init__(self):
+                    self.log=(state/time.strftime('organize-%Y%m%d%H%M%S.log')).open('x',encoding='utf8')
+                def write(self,text):
+                    self.log.write(text)
+                    return console.write(text)
+                def flush(self):
+                    console.flush()
+                    self.log.flush()
+            sys.stdout=Mirror()
         c.execute(schema)
         c.execute('create table if not exists published(run text primary key,target text)')
         b['profile']()

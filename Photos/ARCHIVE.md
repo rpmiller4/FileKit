@@ -163,3 +163,11 @@ Pause-Organizer.cmd requests a stop at the batch boundary. Run Organize-Photos.c
 Run Stage-Ahead.cmd while the photo queue is running. With stageAhead set to 1 in organize.settings.json, one additional folder may start after the current selection has been fully staged. Run this helper again after restarting the queue. Set stageAhead to 0 to stop scheduling new folders. The normal queue still handles staging without the helper.
 
 The helper excludes IDs from the sealed predecessor during selection and never marks them verified. The main queue still requires publication in order. A shared staging lock prevents simultaneous writers for one folder. If the queue pauses or an audit fails, the helper can finish the selection already underway and then exits. The helper checks free space before starting each selection. The archive worker also checks its own reserve before each part. The local buffer cleanup policy is separate in buffer.local.json.
+
+### Reading the two progress reports
+
+The Year / Month section in Photo-Progress.cmd measures the separate Google Drive Photos collection. Press Y for counts by capture month, N and P to page, and Y again for the summary. C toggles capture years. Q only closes the monitor.
+
+The denominator includes all components from published archive folders, including sidecars, edits and motion files. Items count original library entries. Months count as complete for the published set only. Later uploads can add more to the same month. Files only count after the entire transfer batch passes readback. The organizer reports verified files per minute and decimal MB/s across up to five recent readback intervals. The first interval starts at organizer log creation. Rates include fetching, extraction, uploading and verification. The estimate covers the current published backlog and grows with new publications. Early samples, especially those with few videos, can be misleading.
+
+Staged ahead counts sealed items still awaiting readback in the current folder plus sealed items in the next folder. GB measures package bytes, including any already sent and awaiting verification. Selecting and packing do not count until a part is sealed. The next folder's selection can overlap the current folder's final checks.

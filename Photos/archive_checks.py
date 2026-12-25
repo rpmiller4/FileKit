@@ -47,6 +47,26 @@ class Tests(unittest.TestCase):
                 self.assertEqual(db.execute('select count(*) from organized').fetchone()[0],1)
                 with self.assertRaises(ValueError):work(db,'run',[dict(row,sha256='different')])
 
+    def test_date_rates(self):
+        rates=runpy.run_path(str(source/'dashboard.py'))['rates']
+        self.assertIsNone(rates([],100))
+        self.assertIsNone(rates([(90,100,1)],100))
+        self.assertEqual(rates([(160,30,60000000),(70,100,1)],100),(30,1,1))
+        recent=[(i*60,120,30000000) for i in range(8,1,-1)]
+        self.assertEqual(rates(recent,1),(120,.5,5))
+        self.assertEqual(rates(recent,0),(120,.5,5))
+
+    def test_stage_lead(self):
+        api=runpy.run_path(str(source/'dashboard.py'))
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            (root/'part-001.json').write_text('{}')
+            record=dict(assets=[{},{}],files={'part-001.zip':dict(Size=500000000)})
+            with patch.dict(api['lead'].__globals__,busy=lambda path:True):
+                msg=api['lead'](root,root,4,8,500000000,lambda _:record)
+            self.assertIn('10 items / 1.00 GB',msg)
+            self.assertIn('8 here + 2 in Photos-005',msg)
+
     def test_console_stop_reason(self):
         reason=runpy.run_path(str(source/'progress.py'))['stop_reason']
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,6 +1,6 @@
 """Read-only local console for the FileKit photos-first queue."""
 import ctypes, hashlib, json, os, sqlite3, sys, time
-import runpy
+import runpy, shutil
 from datetime import date
 from statistics import median
 from pathlib import Path
@@ -49,7 +49,8 @@ def stop_reason(root,log):
             if key in msg:return label+'   See '+log.with_suffix('.err').name
     return 'No active worker. Check the last queue log before continuing.'
 
-def report():
+dashboard=runpy.run_path(str(home/'Photos/dashboard.py'))
+def report(view='summary',page=0):
     cfg=read(home/'progressive.settings.json')
     base=cfg['destination'].rsplit('/',1)[0]
     for num in range(1,1000):
@@ -95,7 +96,7 @@ def report():
     t=None
     log=max(state.glob('photos-queue-*.log'),key=lambda p:p.stat().st_ctime,default=None)
     queue_start=log.stat().st_ctime if log else 0
-    parts=done=0
+    parts=done=waiting_bytes=0
     activity='Checking Drive and selecting from iCloud'
     age=0
     assets=[]
@@ -141,6 +142,7 @@ def report():
                 verified+=size
                 sent.update(a['id'] for a in chunk['assets'])
                 checked+=sum(z['Size'] for z in chunk['files'].values())
+            else:waiting_bytes+=sum(z['Size'] for z in chunk['files'].values())
         rate=f'  {checked/1e9:.2f} GB verified   /   {total/1e9:.2f} GB source'
         if running and verified<n and history:
             near=sorted(history,key=lambda r:abs(r[0]-total/n))[:3]
@@ -171,7 +173,7 @@ def report():
         lines.append(f"  Target up to {cfg['items']:,} photos   Transfer batches up to {cfg['batchItems']} items")
     with connect(state/'library.sqlite') as db:
         rows=capture['collect'](db,state,assets,ready,sent,f'Photos-{num:03}')
-    lines+=capture['tracks'](rows,color)
+    tracks=capture['tracks'](rows,color)
     if '--export' in sys.argv or not '--once' in sys.argv:
         signature=(len(rows),photos,videos,staged,verified,num,date.today())
         if signature!=getattr(report,'exported',None) and rows:
@@ -185,15 +187,24 @@ def report():
     buffer=f"  Local buffer   {'auto' if auto else 'keep'}   {saved/1e9:.2f} GB released   Published still local {pending}"
     lines+=[buffer,f'  Drive throttles   {throttles} in this folder    Refresh every 5s',
             '  T  Explore dates & files    M  Folder map    Q  Close monitor']
-    organized=state/'by-date/organized.sqlite'
-    if organized.exists():
-        with connect(organized) as db:
-            items,files=db.execute("select count(distinct asset_key),count(*) from organized").fetchone()
-        lines.insert(-1,f'  Photos by date    {items:,} items / {files:,} files read back on Drive')
     upcoming=folder(f'{base}/Photos-{num+1:03}')
-    if (upcoming/'selection.json').exists() and not (upcoming/'published.json').exists():
-        prepared=sum(len(read(f)['assets']) for f in upcoming.glob('part-???.json'))
-        lines.insert(-1,f'  Early staging     Photos-{num+1:03}   {prepared:,} photos ready locally')
+    lead=dashboard['lead'](state,upcoming,num,staged-verified,waiting_bytes,read)
+    org,detail=dashboard['organizer'](state,connect,folder,bar,color)
+    footer='  Y  Months   C  Capture years   T  Dates   M  Map   Q  Close monitor'
+    height=shutil.get_terminal_size((90,32)).lines-1
+    lines=lines[:-3]+[color(95,lead),*org,buffer,lines[-2]]
+    if view=='months' and detail:
+        size=max(1,height-len(org)-4)
+        pages=max(1,(len(detail)-2)//size+1)
+        pos=1+(page%pages)*size
+        lines=[lines[0],*org,detail[0],*detail[pos:pos+size],
+               f'  Page {page%pages+1}/{pages}   N  Next   P  Previous   Y  Summary   Q  Close monitor']
+    elif view=='years':
+        lines=[*lines[:6],*tracks,lead,*org,'  C  Summary   Y  Months   T  Explore   Q  Close monitor']
+    else:
+        if len(lines)+len(tracks)+1<=height:lines+=tracks
+        if len(lines)+1>height:lines=[x for x in lines if x and 'Time estimate' not in x and 'LIBRARY   ' not in x]
+        lines.append(footer)
     target=root/'Completion.html'
     if not target.exists():target=folder(f'{base}/Photos-{num-1:03}')/'Completion.html'
     return lines,target
@@ -210,14 +221,22 @@ if __name__=='__main__':
         kernel.GetConsoleMode(handle,ctypes.byref(mode))
         kernel.SetConsoleMode(handle,mode.value|4)
         target=None
+        view,page="summary",0
         while True:
-            try:lines,target=report()
+            try:lines,target=report(view,page)
             except (sqlite3.Error,OSError,ValueError) as ex:lines=['Refreshing local checkpoints... '+type(ex).__name__]
             print('\033[H\033[2J'+chr(10).join(lines),flush=True)
             for _ in range(50):
                 if msvcrt.kbhit():
                     key=msvcrt.getwch().lower()
                     if key=='q':sys.exit()
+                    if key in ('y','c'):
+                        new='months' if key=='y' else 'years'
+                        view,page=('summary' if view==new else new),0
+                        break
+                    if key in ('n','p') and view=='months':
+                        page+=1 if key=='n' else -1
+                        break
                     if key=='t' and (state/'Capture.html').exists():os.startfile(state/'Capture.html')
                     if key=='m' and target and target.is_file():os.startfile(target)
                 time.sleep(.1)
