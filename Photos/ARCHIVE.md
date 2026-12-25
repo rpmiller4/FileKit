@@ -98,3 +98,16 @@ The replica preserves the packed layout, embedded metadata, Live Photo companion
 Run Archive-Timeline.cmd or dotnet run --project Photos -c Release -- archive timeline. The console prints the path to Coverage.html in the private state folder. Open it in a browser. New archive runs also regenerate this offline snapshot after verified groups. Reload the page after a new checkpoint. The output contains capture dates and item numbers, so keep it private.
 
 Choose a period to move from yearly or monthly totals through days and hours to individual items. Expand an item to see its part, size and available edits. Use verification history to replay progress or jump to the latest receipt. This records verified coverage within this sample, not the entire library. No captured images, filenames, precise locations or account IDs are embedded.
+
+## Google Drive service-level audit
+
+    dotnet run --project Photos -c Release -- archive drive-audit
+    dotnet run --project Photos -c Release -- archive drive-audit 2026-12
+
+This offline command reads archive telemetry for the requested UTC calendar month, defaulting to the current month. It saves a timestamped ZIP in state/photos/drive-audits. The CSV uses local clock observations and volume aliases. Review before sharing. Preserve original logs, the applicable agreement, support correspondence and provider evidence separately. Checksums detect changed exports only when compared with a trusted copy.
+
+The denominator is completed rclone invocations for listing, folder creation, copy and readback. FileKit classifies failures from diagnostic text. Hidden retries, simultaneous operations, shared client quotas, network problems and partial transfers limit attribution. Elapsed seconds and planned waits cannot be counted as service downtime. The [Drive API quota guide](https://developers.google.com/workspace/drive/api/guides/quotas) explains backend limits. The [API terms](https://developers.google.com/terms) give no general API availability commitment.
+
+For the [published Workspace SLA](https://workspace.google.com/terms/sla/), first confirm the covered domain, Drive edition, contract version, time boundaries and exclusions. Do not assume a consumer plan qualifies. This calculator supports only the published 99.9% monthly target and confirmed UTC boundaries. Qualifying downtime depends on Google's server-side measurement of more than 5% user errors for the domain's covered web interface. Obtain supporting evidence from Google. Neither a public incident nor local API throttling alone establishes this condition.
+
+Copy Photos/sla.example.json to state/photos/sla-YYYY-MM.local.json and replace the example with documented intervals, one domain and service per assessment. Use UTC whole minutes with an exclusive end. Keep source references private. Include only intervals that qualify after exclusions. Flag full review only after the month closes and all evidence is accounted for. The tool merges overlaps and clips to the month. It flags a shortfall if documented minutes alone exceed the allowance. Otherwise incomplete evidence stays undetermined. No claim is submitted. Check the applicable support deadline promptly. The published Workspace SLA requires opening a case within 30 days of eligibility.

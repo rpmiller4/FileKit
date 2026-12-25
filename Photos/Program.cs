@@ -6,6 +6,13 @@ try
     Require(action is "run" or "next" or "verify" or "status" or "archive", "Use run, next, status, verify or selftest.");
     var home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
     Environment.SetEnvironmentVariable("FILEKIT_VOLUME",null);
+    if(action=="archive" && args.ElementAtOrDefault(1)=="drive-audit")
+    {
+        Require(args.Length<=3,"Use archive drive-audit [YYYY-MM]");
+        Run(Path.Combine(home,".tools/session/Scripts/python.exe"),
+            ["-I",Path.Combine(home,"Photos/drive_audit.py"),..args.Skip(2)],home);
+        return 0;
+    }
     if (action=="archive" && args.Length>=2 && args[1]=="photos")
     {
         Require(args.Length==2 || (args.Length==4 && args[2]=="--after" && int.TryParse(args[3],out int prior) && prior is >=1 and <=999),"Use archive photos [--after NUMBER]");

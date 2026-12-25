@@ -1,0 +1,15 @@
+{
+  "month":"2026-12",
+  "workspaceDriveCovered":false,
+  "agreementReference":"",
+  "utcBoundaryConfirmed":false,
+  "entireMonthReviewed":false,
+  "intervals":[
+    {
+      "start":"2026-12-01T01:00Z",
+      "end":"2026-12-01T01:05Z",
+      "evidenceReference":"",
+      "qualifyingWebDowntimeConfirmed":false
+    }
+  ]
+}
