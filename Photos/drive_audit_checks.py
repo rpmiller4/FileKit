@@ -14,6 +14,20 @@ def result(*rows,now=end,complete=True):
     return api['assess'](month,contract,now)[-1]
 
 class Audit(unittest.TestCase):
+    def test_profile_history(self):
+        import tempfile,sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)/('a'*16)
+            root.mkdir()
+            with closing(sqlite3.connect(root/'telemetry.sqlite')) as db:
+                db.execute('create table events(at,batch,phase,seconds,status,workers,delay)')
+                db.executemany('insert into events values(?,1,?,1,?,1,0)',[
+                    (start-10,'profile','dedicated'),(start,'listing','ok'),
+                    (start+1,'profile','default'),(start+2,'copy','throttle')])
+                db.commit()
+            rows=list(api['attempts'](Path(folder),month,end))
+            self.assertEqual([r[-1] for r in rows],['dedicated','default'])
     def test_unknown(self):
         self.assertIn('UNDETERMINED',api['assess'](month,None,end)[-1])
         self.assertIn('UNDETERMINED',result(now=start+10))

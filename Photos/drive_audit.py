@@ -51,10 +51,14 @@ def attempts(folder,month,now):
     for path in sorted(folder.glob('*/telemetry.sqlite')):
         if not re.fullmatch('[0-9a-f]{16}',path.parent.name):continue
         with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=15)) as db:
-            for t,b,p,s,status,w,d in db.execute('SELECT at,batch,phase,seconds,status,workers,delay FROM events WHERE at>=? AND at<? AND at<=? ORDER BY at',(lo,hi,now)):
+            profile='unrecorded'
+            for t,b,p,s,status,w,d in db.execute("SELECT at,batch,phase,seconds,status,workers,delay FROM events WHERE (at>=? OR phase='profile') AND at<? AND at<=? ORDER BY at,rowid",(lo,hi,now)):
+                if p=='profile':
+                    profile=status if status in ('dedicated','default') else 'unrecorded'
+                    continue
                 if p not in fields and p not in ('backoff','limit'):continue
                 if not re.fullmatch(r'ok|throttle|timeout|transient|exit-\d+|retry|userRateLimitExceeded|project-requests-per-minute|rateLimitExceeded|HTTP-429',status):status='other'
-                yield (t,'vol-'+path.parent.name,int(b),p,status,round(s,3),int(w),float(d))
+                yield (t,'vol-'+path.parent.name,int(b),p,status,round(s,3),int(w),float(d),profile)
 
 def summarize(rows):
     ops=[r for r in rows if r[3] in fields]
@@ -79,6 +83,7 @@ def report(month):
     summary=['FileKit Drive audit | generated '+stamp(now.timestamp()),
              *assess(month,json.loads(evidence.decode('utf-8-sig')) if evidence else None,now.timestamp()),
              '',*summarize(rows),'',
+             *[f'{label} profile | '+summarize([r for r in rows if r[8]==label])[0] for label in sorted({r[8] for r in rows})],
              'Local observations only. Each rclone command can contain multiple HTTP calls and retries.',
              'Includes archive listing, mkdir, copy and readback. Excludes Apple, standalone tools and snapshot publication.',
              'UTC times approximate command completion based on the PC clock. Elapsed time can include useful work.',
@@ -90,7 +95,7 @@ def report(month):
     if evidence:summary.append('Private evidence input SHA-256 '+hashlib.sha256(evidence).hexdigest())
     buf=io.StringIO(newline='')
     writer=csv.writer(buf)
-    writer.writerow(['observed_utc','volume_alias','batch','phase','outcome','elapsed_seconds','workers','planned_delay_seconds'])
+    writer.writerow(['observed_utc','volume_alias','batch','phase','outcome','elapsed_seconds','workers','planned_delay_seconds','profile'])
     for t,*rest in rows:writer.writerow([stamp(t),*rest])
     files={'summary.txt':chr(10).join(summary)+chr(10),'attempts.csv':buf.getvalue()}
     out=state/'drive-audits'

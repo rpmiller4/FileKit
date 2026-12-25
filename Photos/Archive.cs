@@ -133,6 +133,18 @@ class Archive
     }
     public void Execute(string command)
     {
+        if (command is "run" or "send" or "next" or "verify" or "publish")
+        {
+            var state = Path.Combine(home, "state/photos");
+            if (File.Exists(Path.Combine(state, "drive-profile.local.json")))
+            {
+                Run(python, ["-I", Path.Combine(home, "Photos/check_drive_profile.py"), "--local"], root);
+                Environment.SetEnvironmentVariable("RCLONE_CONFIG", Path.Combine(state, "oauth-filekit/rclone.conf"));
+                Console.WriteLine("Drive profile | dedicated FileKit client");
+                Log("profile", 0, 0, 0, "dedicated");
+            }
+            else Log("profile", 0, 0, 0, "default");
+        }
         if (command is "manifest" or "publish")
         {
             List<string> args = ["-I", Path.Combine(home, "Photos/manifest.py")];

@@ -25,15 +25,17 @@ Google normally expires external Testing refresh tokens for Drive in [seven days
 
 This read-only check expects the existing Photos-001 archive layout, compares every published snapshot against its local SHA-256 receipt and downloads one archived package for a full SHA-256 comparison. Stop on any mismatch. Do not start a second uploader. Request a boundary pause with Pause-Photos.cmd, wait for the current volume's audit and snapshot publication, confirm the queue lock is released, then repeat the check. If a transfer failed, inspect its log and keep all unverified packages for resume.
 
-Use the dedicated configuration only in the next FileKit process. In a new PowerShell session run the following after the queue has stopped. Continue-Photos.cmd archives the pause marker and resumes the same archive. Leave the environment of unrelated rclone jobs unchanged.
+Run the following after the queue has stopped. Activation checks the queue lock, repeats the remote checks and creates state/photos/drive-profile.local.json with the client ID fingerprint and verification time. Run activation once. For subsequent resumes use Continue-Photos.cmd alone. It archives the pause marker and resumes the same archive.
 
-    $env:RCLONE_CONFIG = (Resolve-Path .\state\photos\oauth-filekit\rclone.conf).Path
+    .tools/session/Scripts/python.exe -I Photos/check_drive_profile.py --activate
     .\Continue-Photos.cmd
+
+FileKit archive transfers and manifest publication validate the fingerprint and set RCLONE_CONFIG for their own process and children. The default rclone configuration, standalone pilot and replica commands remain independent. The console prints the selected dedicated profile. A missing or changed credential with an active marker stops the transfer. To check the profile without a network request use the checker with --local.
 
 Confirm the next volume number and the pilot reference check, then check for new readback receipts using Photo-Progress.cmd. Compare archive drive-audit exports across matching time windows. A dedicated project isolates project quota but Google can still enforce per-user and backend restrictions. The profile only contains Drive. Use a separately configured profile for any Dropbox workflow.
 
 ## Roll back
 
-Pause at a boundary. Open a fresh shell without the process-level RCLONE_CONFIG override and confirm the original remote still sees the same archive. Resume with Continue-Photos.cmd. Keep the old configuration until verification succeeds. Never run sync, purge, disconnect or delete as part of this cutover. Keep the state directory, verified receipts, pilot and archive folders.
+Pause at a boundary and wait for the queue to exit. Rename state/photos/drive-profile.local.json to an unused backup name in the same private directory. Open a fresh shell without a process-level RCLONE_CONFIG override and confirm the original remote still sees the same archive. Resume with Continue-Photos.cmd. Keep both configurations. Never run sync, purge, disconnect or delete as part of this cutover. Keep the state directory, verified receipts, pilot and archive folders.
 
 See [rclone Drive client guidance](https://rclone.org/drive/#making-your-own-client-id) and [Google desktop OAuth credentials](https://developers.google.com/workspace/guides/create-credentials#desktop-app).
