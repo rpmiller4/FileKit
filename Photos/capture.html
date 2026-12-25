@@ -1,0 +1,57 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>FileKit • Capture dates</title>
+<style>
+*{box-sizing:border-box}body{background:#0a1218;color:#f2f6f8;font:15px/1.5 "Segoe UI",sans-serif;margin:0}main{max-width:1220px;margin:auto;padding:32px 4%}header,nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{font:600 12px Consolas,monospace;letter-spacing:2px;color:#75e6ca}h1{font-weight:550;font-size:clamp(28px,4vw,42px);letter-spacing:-1.4px;margin:18px 0 0}p,small{color:#a1b4c0;margin:4px 0 15px}small{font-size:13px}.cards{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:24px 0}article,section{background:#111e27;border:1px solid #273943;border-radius:14px;padding:18px 22px}h2{font-size:17px;font-weight:600;margin:0}strong{font-size:26px;font-weight:550}.tag{color:#79e6b2;font-size:13px}button{border:1px solid #314553;background:#1a2a36;color:inherit;cursor:pointer;border-radius:7px;padding:7px 12px;font-size:13px}button:hover,button:focus-visible{outline:2px solid #c4ffea}.on{background:#a4f0d6;color:#10231f}#grid{display:grid;gap:5px;align-items:center;overflow:auto;margin:22px 0}#grid span{font-size:11px;color:#96aab7;text-align:center}#grid b{position:sticky;left:0;background:#111e27;font-weight:500;font-size:13px;z-index:1}#grid button{height:40px;min-width:18px;padding:0;border-radius:4px;font-weight:600;font-size:11px;color:#071216}#grid button:hover{outline-offset:-2px}#grid .unknown{background:#182832;border:1px solid #2e414e;color:#8899a1}.ok{background:#56d597}.part{background:linear-gradient(0deg,#56d597 var(--fraction),#ab96f3 var(--fraction))}.waiting{background:#6cb4fa}.staged{background:#ae92f7}i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}.legend{font-size:13px;color:#bdd0da;display:flex;gap:18px;flex-wrap:wrap}.legend .unknown{background:#344856}#detail{margin:20px 0 8px;font:14px Consolas,monospace;color:#bbf0e2;min-height:22px}#files{padding:20px 2px}.row{display:grid;grid-template-columns:2fr 1fr 1.4fr 1fr;gap:10px;padding:10px 0;border-bottom:1px solid #263743;overflow-wrap:anywhere;font-size:14px}.row span:last-child{text-align:right}#list{margin-top:10px}.controls{display:flex;gap:5px;flex-wrap:wrap}@media(max-width:650px){.cards{grid-template-columns:1fr}main{padding:16px}article,section{padding:14px}.row{font-size:12px;grid-template-columns:1fr 1fr}#grid{gap:3px}}
+</style>
+<main><header>FILEKIT &nbsp; / &nbsp; ARCHIVE <span id=stamp></span></header>
+<h1>Coverage by capture date</h1><p>Follow the archive from older captures to today. Select a year, month or day to explore its files.</p>
+<div class=cards id=cards></div>
+<section><nav><h2 id=range></h2><div class=controls><button id=all>All years</button><button id=queue>Queue month</button><button id=recent>This month</button><button id=up>Zoom out</button></div></nav>
+<div id=grid></div><div class=legend><span><i class=ok></i>Verified</span><span><i class=staged></i>Staged</span><span><i class=waiting></i>Waiting</span><span><i class=unknown></i>Unknown</span></div>
+<div id=detail></div><small>Green covers known items only. Unscanned dates may contain more files. Live Photo clips stay with photos.</small></section>
+<div id=files><nav><h2 id=title></h2><div class=controls><button id=both>All</button><button id=photos>Photos</button><button id=videos>Videos</button><button id=names>Show names</button></div></nav><div id=list></div><button id=more>Show more</button></div></main>
+<script>
+const rows=/*ROWS*/[],stamp=/*STAMP*/0,$=id=>document.getElementById(id),now=new Date(stamp),today=new Date(stamp-now.getTimezoneOffset()*60000).toISOString().slice(0,10),pad=n=>String(n).padStart(2,'0'),fmt=x=>x.toLocaleString('en-US'),labels=['Photos','Videos'],verified=r=>r[2]==='verified',older=r=>r[4].startsWith('Photos-');
+let scope='',kind=-1,names=false,limit=20;
+function el(parent,tag,txt,cls){let e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;parent.append(e);return e}
+$('stamp').textContent='SNAPSHOT   '+today+'   '+now.toTimeString().slice(0,5);
+for(let k of [0,1]){
+ let set=rows.filter(r=>r[1]===k&&verified(r)),last=set.find(r=>r[0].slice(0,10)<=today),q=set.find(older),card=el($('cards'),'article',''),top=el(card,'div','','flex');
+ el(top,'h2',labels[k]);el(top,'span',fmt(set.length)+' verified','tag');
+ el(card,'strong',last?.[0].slice(0,10)||'Unknown');
+ let days=last?(Date.parse(today)-Date.parse(last[0].slice(0,10)))/86400000:null;
+ el(card,'p','Newest verified  ·  '+(days===null?'Unknown':days===0?'Today':days===1?'Yesterday':days+' days ago'));
+ el(card,'small',q?'Older queue  ·  latest verified '+q[0].slice(0,10):'Older queue  ·  standalone videos deferred')
+}
+function go(s){scope=s;limit=20;draw()}
+function draw(){
+ let data=rows.filter(r=>r[0].startsWith(scope)),grid=$('grid');grid.replaceChildren();
+ let start=Number(rows.at(-1)[0].slice(0,4)),end=now.getFullYear(),len=scope.length;
+ let count=!len?end-start+1:len===4?12:len===7?new Date(+scope.slice(0,4),+scope.slice(5),0).getDate():24;
+ let slots=Array.from({length:count},(_,i)=>!len?String(start+i):scope+(len===10?'T':'-')+pad(len===10?i:i+1));
+ $('range').textContent=scope||start+' – '+end+'   /   Today';$('up').disabled=!len;
+ grid.style.gridTemplateColumns='75px repeat('+count+',minmax(29px,1fr))';el(grid,'b',!len?'YEAR':len===4?'MONTH':len===7?'DAY':'HOUR');
+ slots.forEach(s=>el(grid,'span',!len?'’'+s.slice(-2):s.slice(-2)));
+ for(let k of [0,1]){
+ el(grid,'b',labels[k]);
+ let groups=new Map();for(let r of data)if(r[1]===k){let id=r[0].slice(0,slots[0].length);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(r)}
+ for(let s of slots){let a=groups.get(s)||[],n=a.length,v=a.filter(verified).length;
+ let b=el(grid,'button',n?(n<1000?n:(n/1000).toFixed(1)+'k'):'·',!n?'unknown':v===n?'ok':v?'part':a.some(r=>r[2]==='staged')?'staged':'waiting');
+ b.style.setProperty('--fraction',v/Math.max(n,1)*100+'%');
+ b.title=s+' / '+labels[k]+' / '+(n?v+' of '+n+' known verified':'No records');b.setAttribute('aria-label',b.title);
+ b.onfocus=b.onmouseenter=()=>$('detail').textContent=b.title;
+ b.onclick=()=>{kind=k;if(len===10){scope=s;limit=20;files()}else go(s)}}
+ }
+ $('detail').textContent=fmt(data.filter(verified).length)+' / '+fmt(data.length)+' known items verified   ·   Click a block to zoom';files()
+}
+function files(){
+ let a=rows.filter(r=>r[0].startsWith(scope)&&(kind<0||r[1]===kind));
+ $('list').replaceChildren();$('title').textContent=(scope||'Newest first')+'   /   '+fmt(a.length)+' files';
+ ['both','photos','videos'].forEach((id,i)=>$(id).className=kind===i-1?'on':'');
+ for(let r of a.slice(0,limit)){let e=el($('list'),'div','','row');for(let x of [r[0].replace('T',' '),labels[r[1]].slice(0,-1),names?r[3]:r[4],r[2]])el(e,'span',x,x==='verified'?'tag':'')}
+ $('more').hidden=a.length<=limit;$('names').textContent=names?'Hide names':'Show names';
+}
+$('all').onclick=()=>{kind=-1;go('')};$('recent').onclick=()=>go(today.slice(0,7));$('queue').onclick=()=>go(rows.find(older)?.[0].slice(0,7)||'');
+$('up').onclick=()=>go(scope.length===4?'':scope.slice(0,-3));$('names').onclick=()=>{names=!names;files()};$('more').onclick=()=>{limit+=50;files()};
+['both','photos','videos'].forEach((id,i)=>$(id).onclick=()=>{kind=i-1;limit=20;files()});draw()
+</script>

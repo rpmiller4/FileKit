@@ -64,6 +64,10 @@ The test selection stays fixed at 1,000 items. The database can record multiple 
 
 ## Photos-first queue
 
+The two capture-year tracks show known photo and standalone video coverage on the same time scale. The newest verified date can come from a recent sample. The queue date is the newest verified capture in older volumes. Neither date proves earlier dates are complete. Unknown periods and undated deferrals need reconciliation.
+
+Press T to open state/photos/Capture.html. Select a year, month, day or hour to narrow the list. Use This month for recent captures and Queue month for the older selection. File names are hidden visually by default but present in the private HTML. Keep that file local. The monitor rewrites it at checkpoints. Refresh the browser to see updates. When capturing project history, use screenshots with names hidden and review them before sharing.
+
 Open Photo-Progress.cmd for a read-only monitor. Q exits the monitor and M opens the latest available volume map. The time bar combines prior volumes with current readback progress. The library estimate extrapolates observed seconds per item across completed runs. This range excludes pauses, publication and the later video pass. It can change as media sizes and throttling change. The calendar strip groups capture dates in the active selection. The green readback count reflects successful receipts.
 
 New volume plans identify individual Apple asset records. Multiple records can share an original while retaining separate edits and metadata. Legacy plans used master identifiers. They remain immutable. Review additional versions of already verified legacy masters separately during reconciliation.

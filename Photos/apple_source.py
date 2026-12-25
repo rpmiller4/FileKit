@@ -101,6 +101,7 @@ def older(client,user,old):
     depths={}
     skipped=set()
     deferred=set()
+    video_dates={}
     while True:
         if end<=0:
             if boundary==total: break
@@ -115,6 +116,8 @@ def older(client,user,old):
             if master in done or uid in done or (wanted is not None and uid not in wanted):continue
             if x.item_type==AssetItemType.MOVIE:
                 deferred.add(uid)
+                try: video_dates[uid]=[x.created.isoformat(),x.calculate_filename() or 'Video']
+                except Exception: skipped.add((uid,'Video date unavailable'))
                 continue
             try:a=describe(x)
             except Exception as exc:
@@ -132,7 +135,7 @@ def older(client,user,old):
         if len(found)>=(len(wanted) if old else cfg['items']):break
         end=start
     if skipped or deferred:
-        atomic(root/('deferred-'+str(time.time_ns())+'.json'),dict(errors=sorted(skipped),videos=sorted(deferred)))
+        atomic(root/('deferred-'+str(time.time_ns())+'.json'),dict(errors=sorted(skipped),videos=sorted(deferred),video_dates=video_dates))
     if old:
         items=[found[a['id']] for a in old['assets']]
         require(items==old['assets'],'Selected version changed')

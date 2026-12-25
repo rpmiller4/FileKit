@@ -1,12 +1,14 @@
 """Read-only local console for the FileKit photos-first queue."""
 import ctypes, hashlib, json, os, sqlite3, sys, time
-from datetime import date,timedelta
+import runpy
+from datetime import date
 from statistics import median
 from pathlib import Path
 from contextlib import closing
 
 home=Path(__file__).resolve().parents[1]
 state=home/'state/photos'
+capture=runpy.run_path(str(home/'Photos/capture.py'))
 def read(path):return json.loads(path.read_text(encoding='utf-8-sig'))
 def connect(path):return closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=3))
 def folder(name):return state/hashlib.sha256(name.encode()).hexdigest()[:16]
@@ -26,25 +28,6 @@ def duration_text(seconds):
     minutes,seconds=divmod(int(max(0,seconds)),60)
     hours,minutes=divmod(minutes,60)
     return f'{hours:02}:{minutes:02}:{seconds:02}'
-
-def calendar_strip(assets,ready,sent):
-    days={}
-    for a in assets:
-        d=date.fromisoformat(a['created'][:10])
-        group=days.setdefault(d,[0,0,0])
-        group[0]+=1
-        group[1]+=a['id'] in ready
-        group[2]+=a['id'] in sent
-    start,end=min(days),max(days)
-    step=((end-start).days//30)+1
-    blocks=[]
-    for offset in range(0,(end-start).days+1,step):
-        vals=[days.get(start+timedelta(days=i),(0,0,0)) for i in range(offset,offset+step)]
-        total,staged,verified=map(sum,zip(*vals))
-        code,mark=(90,'..') if not total else (92,'##') if verified==total else (93,'+#') if verified else (95,'==') if staged else (94,'--')
-        blocks.append(color(code,mark))
-    return [f'  CAPTURE   {start} to {end}    {step} day(s) per block',
-            '  '+''.join(blocks),'  '+color(92,'## verified')+'   '+color(93,'+# partial')+'   '+color(95,'== staged')+'   '+color(94,'-- waiting')+'   .. empty']
 
 def report():
     with connect(state/'library.sqlite') as c:
@@ -82,7 +65,7 @@ def report():
     t=None
     phase='Waiting for inventory'
     queue_start=max((p.stat().st_ctime for p in state.glob('photos-queue-*.log')),default=0)
-    strip=[]
+    assets=[]
     sent=set()
     ready=set()
     eta=None
@@ -113,7 +96,6 @@ def report():
                 sent.update(a['id'] for a in chunk['assets'])
                 checked+=sum(z['Size'] for z in chunk['files'].values())
         rate=f'  {checked/1e9:.2f} GB verified   /   {total/1e9:.2f} GB source'
-        strip=calendar_strip(assets,ready,sent)
         if running and verified<n and history:
             near=sorted(history,key=lambda r:abs(r[0]-total/n))[:3]
             estimate=median(s*n*(0.5+0.5*total/n/b) for b,s in near)
@@ -131,11 +113,17 @@ def report():
         if eta:
             ticks=min(39,int(40*elapsed/(elapsed+eta)))
             lines[5]='  Time estimate   '+color(96,'='*ticks+'>')+color(90,'-'*(39-ticks))
-    lines+=['',*strip]
+    with connect(state/'library.sqlite') as db:
+        rows=capture['collect'](db,state,assets,ready,sent,f'Photos-{num:03}')
+    lines+=['',*capture['tracks'](rows,color)]
+    if '--export' in sys.argv or not '--once' in sys.argv:
+        signature=(len(rows),photos,videos,staged,verified,num,date.today())
+        if signature!=getattr(report,'exported',None) and rows:
+            capture['export'](home,state,rows)
+            report.exported=signature
     lines+=['','  CURRENT VOLUME    '+phase,bar('Staged',staged,n,95),bar('Read back',verified,n,92),rate,
             '',f'  Drive throttles    {throttles} failed operations in this volume',
-            '  Standalone videos deferred    /    Live Photo clips included','',
-            '  M  Open latest volume map      Q  Close monitor only',
+            '  T  Explore dates & files    M  Volume map    Q  Close monitor',
             '  Refresh every 5s    /    Estimates exclude stops and video pass']
     target=root/'Completion.html'
     if not target.exists():target=folder(f'{base}/Photos-{num-1:03}')/'Completion.html'
@@ -161,5 +149,6 @@ if __name__=='__main__':
                 if msvcrt.kbhit():
                     key=msvcrt.getwch().lower()
                     if key=='q':sys.exit()
+                    if key=='t' and (state/'Capture.html').exists():os.startfile(state/'Capture.html')
                     if key=='m' and target and target.is_file():os.startfile(target)
                 time.sleep(.1)
