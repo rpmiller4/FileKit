@@ -39,6 +39,23 @@ class Fixture : ISource
     }
     public static void Test()
     {
+        var pace=new PrimaryPace(new PrimaryRates(4,6,6,8,2));
+        var signals=new DriveSignals();
+        signals.Observe("DEBUG: rclone --timeout 90s --contimeout 20s");
+        Require(!signals.Congested,"False timeout");
+        signals.Observe("HTTP/2 429 Too Many Requests Retry-After: 45");
+        Require(signals.Congested && signals.Throttle && pace.Backoff(true,signals.Hint)==45,"Throttle hint");
+        Require(pace.Transfers==2 && pace.Tps==3 && pace.Backoff(true,0)==30,"Rate reduction");
+        Require(pace.Transfers==1 && pace.Tps==1,"Minimum rates");
+        pace.Verified(); pace.Verified();
+        Require(pace.Transfers==1,"Premature recovery");
+        pace.Verified();
+        Require(pace.Transfers==2 && pace.Tps==2,"Recovery");
+        for(int i=0;i<30;i++) pace.Verified();
+        Require(pace.Transfers==6 && pace.Tps==8,"Rate ceiling");
+        signals.Observe("storageQuotaExceeded");
+        Require(!signals.Congested,"Permanent failure");
+
         var root = Path.Combine(Path.GetTempPath(), "FileKit-" + Guid.NewGuid());
         Directory.CreateDirectory(root);
         var dest = Path.Combine(root, "mock-drive");

@@ -117,6 +117,19 @@ class Tests(unittest.TestCase):
             self.assertEqual(mod['classify'](b'i/o timeout')[0],'transient')
             with self.assertRaises(ValueError):pace.run('copy','a','b')
 
+    def test_pipeline_time(self):
+        import sqlite3
+        api=runpy.run_path(str(source/'pipeline.py'))
+        self.assertEqual(api['union']([(2,8),(1,6),(10,11),(3,4)]),8)
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.execute('create table events(phase,at,seconds,bytes,status)')
+            db.executemany('insert into events values(?,?,?,?,?)',[
+                ('download',10,5,1000000,'ok'),('download',13,6,2000000,'ok'),
+                ('copy',18,2,3000000,'ok'),('download',14,1,0,'http-429')])
+            totals=api['summarize'](db)
+            self.assertEqual((totals['download'],totals['sourceMB'],totals['apple429']),(9,3,1))
+            self.assertEqual(totals['copy'],2)
+
     def test_date_rates(self):
         rates=runpy.run_path(str(source/'dashboard.py'))['rates']
         self.assertIsNone(rates([],100))

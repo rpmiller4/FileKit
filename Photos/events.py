@@ -5,8 +5,9 @@ root=Path(sys.argv[1])
 with sqlite3.connect(root/'telemetry.sqlite',timeout=30) as db:
     db.execute('CREATE TABLE IF NOT EXISTS events(at REAL,batch INTEGER,phase TEXT,item TEXT,seconds REAL,bytes INTEGER,status TEXT,workers INTEGER,delay REAL)')
     if len(sys.argv)>2:
-        phase,batch,elapsed,size,status,workers,wait=sys.argv[2:]
-        db.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?)',(time.time(),batch,phase,'',elapsed,size,status,workers,wait))
+        phase,batch,elapsed,size,status,workers,wait=sys.argv[2:9]
+        rate='tps='+str(int(sys.argv[9])) if len(sys.argv)>9 else ''
+        db.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?)',(time.time(),batch,phase,rate,elapsed,size,status,workers,wait))
     else:
         staged=checked=0
         for f in root.glob('part-???.json'):

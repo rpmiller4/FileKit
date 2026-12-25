@@ -11,11 +11,12 @@ class Archive
     {
         string state=Path.Combine(home,"state/photos");
         using var queue=File.Open(Path.Combine(state,"queue.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
+        var shared=new PrimaryPace(Read<PrimaryRates>(Path.Combine(home,"primary-rate.settings.json")));
         for(int i=1;i<=999;i++)
         {
             if(File.Exists(Path.Combine(state,"pause.txt"))) { Console.WriteLine("Queue paused between volumes."); return; }
             Environment.SetEnvironmentVariable("FILEKIT_VOLUME",i.ToString());
-            var volume=new Archive(home);
+            var volume=new Archive(home,shared);
             string marker=Path.Combine(volume.root,"published.json");
             if(i==after && !File.Exists(marker))
             {
@@ -45,9 +46,9 @@ class Archive
     readonly string home, root, python;
     readonly ArchiveConfig cfg;
     readonly Stopwatch clock = Stopwatch.StartNew();
-    int transfers;
-    int healthy;
-    public Archive(string home)
+    readonly PrimaryPace pace;
+    int transfers => pace.Transfers;
+    public Archive(string home,PrimaryPace? shared=null)
     {
         this.home = home;
         string? volume = Environment.GetEnvironmentVariable("FILEKIT_VOLUME");
@@ -60,53 +61,53 @@ class Archive
         root = Path.Combine(home, "state", "photos", Key(cfg.destination)[..16]);
         Directory.CreateDirectory(root);
         python = Path.Combine(home, ".tools/session/Scripts/python.exe");
-        transfers = cfg.driveTransfers;
+        pace=shared ?? new PrimaryPace(volume==null
+            ? new PrimaryRates(cfg.driveTransfers,6,cfg.driveTransfers,8,2)
+            : Read<PrimaryRates>(Path.Combine(home,"primary-rate.settings.json")));
     }
     void Log(string phase, int batch, double seconds, long bytes, string status, double delay = 0)
     {
-        Run(python, ["-I", Path.Combine(home, "Photos/events.py"), root, phase, batch.ToString(), seconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture), bytes.ToString(), status, transfers.ToString(), delay.ToString(System.Globalization.CultureInfo.InvariantCulture)], root);
+        Run(python, ["-I", Path.Combine(home, "Photos/events.py"), root, phase, batch.ToString(), seconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture), bytes.ToString(), status, transfers.ToString(), delay.ToString(System.Globalization.CultureInfo.InvariantCulture), pace.Tps.ToString()], root);
     }
     string Cloud(string phase, int batch, long bytes, params string[] args)
     {
         for (int i = 0; ; i++)
         {
             var psi = new ProcessStartInfo("rclone") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = root };
-            foreach (var a in args.Concat(new[] { "--timeout", cfg.timeoutSeconds + "s", "--contimeout", "20s", "--retries", "1", "--low-level-retries", "2", "--stats", "15s", "--stats-one-line", "--stats-log-level", "NOTICE", "--transfers", transfers.ToString(), "--checkers", Math.Max(2, transfers).ToString() }))
+            foreach (var a in args.Concat(new[] { "--timeout", cfg.timeoutSeconds + "s", "--contimeout", "20s", "--retries", "1", "--low-level-retries", "2", "--stats", "15s", "--stats-one-line", "--stats-log-level", "NOTICE", "--transfers", transfers.ToString(), "--checkers", transfers.ToString(), "--tpslimit", pace.Tps.ToString(), "--tpslimit-burst", "1", "--log-level", "DEBUG" }))
                 psi.ArgumentList.Add(a);
             if (phase is "copy" or "readback") Log(phase=="copy"?"sending":"checking",batch,0,0,"ok");
             var timer = Stopwatch.StartNew();
             using var proc = Process.Start(psi)!;
             var stdout = proc.StandardOutput.ReadToEndAsync();
-            bool throttle = false, timeout = false, transient = false;
-            string? limit=null;
+            var signals=new DriveSignals();
             while (proc.StandardError.ReadLine() is string line)
             {
-                if(line.Contains("userRateLimitExceeded",StringComparison.OrdinalIgnoreCase)) limit="userRateLimitExceeded";
-                else if(line.Contains("rateLimitExceeded",StringComparison.OrdinalIgnoreCase))
-                    limit ??= line.Contains("Previous quota: Requests per minute'",StringComparison.OrdinalIgnoreCase)
-                        ? "project-requests-per-minute" : "rateLimitExceeded";
-                else if(line.Contains("429 Too Many",StringComparison.OrdinalIgnoreCase)) limit ??="HTTP-429";
-                throttle |= Regex.IsMatch(line, "HTTP 429|429 Too Many|rateLimitExceeded|quotaExceeded|rate limit", RegexOptions.IgnoreCase);
-                timeout |= Regex.IsMatch(line, "timed? ?out|timeout|deadline exceeded", RegexOptions.IgnoreCase);
-                transient |= Regex.IsMatch(line, "connection reset|unexpected EOF|5[0-9][0-9] (Internal|Service|Bad Gateway)|temporarily unavailable", RegexOptions.IgnoreCase);
-                if (line.Contains("ETA ") || line.Contains("differences found")) Console.WriteLine(line);
+                signals.Observe(line);
+                if (line.Contains("NOTICE:") && (line.Contains("ETA ") || line.Contains("differences found"))) Console.WriteLine(line);
             }
             proc.WaitForExit();
             var result = stdout.GetAwaiter().GetResult();
             var ok = proc.ExitCode == 0;
-            if(limit!=null)
+            if(signals.Limit!=null)
             {
-                Console.WriteLine($"Drive limit | {phase} | {limit}");
-                Log("limit",batch,0,0,limit);
+                Console.WriteLine($"Drive limit | {phase} | {signals.Limit}");
+                Log("limit",batch,0,0,signals.Limit);
             }
-            bool retry = !ok && phase != "copy" && (throttle || timeout || transient) && i < cfg.retries;
-            var delay = retry ? Math.Min(120, 2 << i) : 0;
-            Log(phase, batch, timer.Elapsed.TotalSeconds, ok ? bytes : 0, ok ? "ok" : throttle ? "throttle" : timeout ? "timeout" : transient ? "transient" : "exit-" + proc.ExitCode, delay);
-            if (throttle || timeout || transient) { transfers = Math.Max(1, transfers / 2); healthy = 0; }
-            if (ok) return result;
-            if (phase == "copy" && (throttle || timeout || transient)) throw new IOException("Transient upload error");
-            if (!retry) throw new InvalidDataException($"rclone {phase} exit {proc.ExitCode}. No overwrite. Check telemetry and resume.");
-            Thread.Sleep(delay * 1000);
+            string status=ok ? "ok" : !signals.Congested ? "exit-"+proc.ExitCode :
+                          signals.Throttle ? "throttle" : signals.Timeout ? "timeout" : "transient";
+            Log(phase,batch,timer.Elapsed.TotalSeconds,ok ? bytes : 0,status);
+            if(signals.Congested)
+            {
+                int delay=pace.Backoff(signals.Throttle,signals.Hint);
+                Console.WriteLine($"Primary backoff {delay}s | {transfers} transfers | {pace.Tps} HTTP/s");
+                Log("backoff",batch,0,0,signals.Throttle ? "throttle" : "retry",delay);
+                Thread.Sleep(TimeSpan.FromSeconds(delay));
+                if(!ok && phase=="copy") throw new IOException("Transient upload error");
+                if(!ok && i<cfg.retries) continue;
+            }
+            if(ok) return result;
+            throw new InvalidDataException($"rclone {phase} exit {proc.ExitCode}. No overwrite. Check telemetry and resume.");
         }
     }
     Dictionary<string, Entry> List(string dest, int batch = 0)
@@ -182,7 +183,7 @@ class Archive
         {
             var inventory = Inventory();
             var remaining = inventory.Keys.Skip(all.Keys.Select(k => k.Split('/')[0]).Distinct().Count()).ToArray();
-            var tags = remaining.Take(command == "next" ? 1 : 4).ToArray();
+            var tags = remaining.Take(command == "next" ? 1 : Math.Max(4,transfers)).ToArray();
             if (tags.Length == 0)
             {
                 if (File.Exists(Path.Combine(root, "staged.json"))) break;
@@ -220,7 +221,7 @@ class Archive
             var missing = current.Keys.Where(k => !remote.ContainsKey(k)).ToArray();
             int count = tags.Sum(t => inventory[t].assets.Length);
             long bytes = current.Values.Sum(e => e.Size);
-            Console.WriteLine($"{tags.First()}..{tags.Last()} | {count} items | {missing.Length} new objects | {transfers} streams");
+            Console.WriteLine($"{tags.First()}..{tags.Last()} | {count} items | {missing.Length} new objects | {transfers} streams | {pace.Tps} HTTP/s");
             string Paths(IEnumerable<string> names)
             {
                 var path = Path.Combine(root, Guid.NewGuid() + ".files");
@@ -241,9 +242,6 @@ class Archive
                     }
                     catch (IOException) when (retry < cfg.retries)
                     {
-                        var delay = Math.Min(120, 2 << retry);
-                        Log("backoff", batch, 0, 0, "retry", delay);
-                        Thread.Sleep(delay * 1000);
                         remote = List(cfg.destination, batch);
                         Match(Flatten(Inventory()), remote, true);
                         missing = missing.Where(k => !remote.ContainsKey(k)).ToArray();
@@ -264,7 +262,7 @@ class Archive
                     var receipt = Path.Combine(root, tag + ".checked.json");
                     if (!File.Exists(receipt)) Save(receipt, new Receipt(DateTimeOffset.UtcNow, inventory[tag].files));
                 }
-                if (++healthy >= 2) { transfers = Math.Min(cfg.driveTransfers, transfers + 1); healthy = 0; }
+                pace.Verified();
             }
             else { prior += count; priorBytes += bytes; }
             done += count;

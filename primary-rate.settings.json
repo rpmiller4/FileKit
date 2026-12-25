@@ -1,0 +1,7 @@
+{
+  "transfers": 4,
+  "transactionsPerSecond": 6,
+  "maxTransfers": 6,
+  "maxTransactionsPerSecond": 8,
+  "cleanGroupsToIncrease": 2
+}

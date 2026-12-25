@@ -50,6 +50,7 @@ def stop_reason(root,log):
     return 'No active worker. Check the last queue log before continuing.'
 
 dashboard=runpy.run_path(str(home/'Photos/dashboard.py'))
+pipeline=runpy.run_path(str(home/'Photos/pipeline.py'))
 def report(view='summary',page=0):
     cfg=read(home/'progressive.settings.json')
     base=cfg['destination'].rsplit('/',1)[0]
@@ -63,6 +64,7 @@ def report(view='summary',page=0):
                        (base+'/Photos-%',)).fetchall()
     counts=read(state/'library-counts.local.json')
     history=[]
+    recent=[]
     speeds=[]
     for run,count,size in runs:
         path=folder(run)
@@ -73,6 +75,7 @@ def report(view='summary',page=0):
             start,end=c.execute("select min(at-seconds),max(case when phase='verified' then at end) from events").fetchone()
         if start and end and end>start:
             history.append((size/count,(end-start)/count))
+            recent.append(path)
             finish=path/'released.json'
             speeds.append(((finish if finish.exists() else marker).stat().st_mtime-start)/count)
         if len(history)==5:break
@@ -92,6 +95,7 @@ def report(view='summary',page=0):
     cleaning=running and (home/'buffer.local.json').exists() and read(home/'buffer.local.json').get('releaseAfterPublication') is True and not (root/'telemetry.sqlite').exists() and (prior/'published.json').exists() and not (prior/'released.json').exists()
     title='NEXT FOLDER' if cleaning or (not running and not (root/'selection.json').exists()) else 'DRIVE FOLDER'
     lines+=['',color(96,f'  {title}   {base.split(":",1)[-1]}/Photos-{num:03}   /   {num-1} photo folders published')]
+    primary=None
     staged=verified=throttles=0
     t=None
     log=max(state.glob('photos-queue-*.log'),key=lambda p:p.stat().st_ctime,default=None)
@@ -115,7 +119,8 @@ def report(view='summary',page=0):
                     'verified':'Batch verified','listing':'Checking Drive contents','backoff':'Waiting to retry',
                     'limit':'Drive rate limit','profile':'Checking Drive profile'}.get(last[0],activity)
                 if last[1]!='ok' and last[0]!='profile':activity+=' / '+last[1]
-            throttles=c.execute("select count(*) from events where status='throttle'").fetchone()[0]
+            primary=c.execute("select workers,item,phase,at,delay from events where item like 'tps=%' order by rowid desc limit 1").fetchone()
+            throttles=c.execute("select count(*) from events where status='throttle' and (phase='backoff' or item='')").fetchone()[0]
             t=c.execute("select min(at-seconds) from events where phase in ('listing','copy') and at>=?",(queue_start,)).fetchone()[0]
     now=time.time()
     elapsed=max(0,now-(t or queue_start or now))
@@ -192,7 +197,17 @@ def report(view='summary',page=0):
     org,detail=dashboard['organizer'](state,connect,folder,bar,color)
     footer='  Y  Months   C  Capture years   T  Dates   M  Map   Q  Close monitor'
     height=shutil.get_terminal_size((90,32)).lines-1
-    lines=lines[:-3]+[color(95,lead),*org,buffer,lines[-2]]
+    if getattr(report,'sample',None)!=recent:
+        report.metrics=pipeline['recent'](recent)
+        report.sample=recent
+    speeds_line=pipeline['line'](report.metrics)
+    limits=lines[-2]
+    if primary:
+        slots,tps,op,at,wait=primary
+        delay=max(0,int(at+wait-now+0.99))
+        limits=f'  Primary   {slots} transfers   {tps[4:]} HTTP/s cap   {throttles} throttles'
+        if delay:limits+=f'   Backoff {delay}s'
+    lines=lines[:-3]+[color(95,lead),limits,speeds_line,*org,buffer]
     if view=='months' and detail:
         size=max(1,height-len(org)-4)
         pages=max(1,(len(detail)-2)//size+1)
