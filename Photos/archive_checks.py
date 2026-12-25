@@ -9,6 +9,20 @@ source=pathlib.Path(__file__).parent
 m=runpy.run_path(str(source/'stage.py'))
 globals_=m['event'].__globals__
 class Tests(unittest.TestCase):
+    def test_unpaired_rendition_guard(self):
+        candidate=runpy.run_path(str(source/'audit.py'))['rendition_candidate']
+        refs={k:dict(sha256=k) for k in ('original','motion','edited','editedMotion')}
+        refs['edited']['format']='public.jpeg'
+        refs['editedMotion']['format']='public.mpeg-4'
+        ids={k:{'same'} for k in refs}
+        ids['editedMotion']=set()
+        self.assertTrue(candidate(refs,ids))
+        for role in refs:
+            self.assertFalse(candidate(refs,dict(ids,**{role:{'different'}})))
+        self.assertFalse(candidate(refs,dict(ids,original=set())))
+        refs['editedMotion']['format']='com.apple.quicktime-movie'
+        self.assertFalse(candidate(refs,ids))
+
     def test_photo_priority_resume_and_tail(self):
         import sqlite3,json
         api=runpy.run_path(str(source/'apple_source.py'))
@@ -41,6 +55,7 @@ class Tests(unittest.TestCase):
                         items=api['older'](client,'user',None)[1]
                         if i==1:self.assertEqual([x['id'] for x in items[:3]],list(map(asset_id,['200','203','204'])))
                         plan=json.loads((root/'selection.json').read_text())
+                        if i==2:self.assertGreaterEqual(plan['resumeDepth'],100)
                         self.assertEqual(items,api['older'](client,'user',plan)[1])
                     self.assertFalse(seen.intersection(x['id'] for x in items))
                     seen.update(x['id'] for x in items)

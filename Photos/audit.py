@@ -1,6 +1,6 @@
 """Reconcile each logical asset against the ZIP indexes and verified pilot references."""
 from pathlib import Path
-import runpy
+import runpy, subprocess
 from collections import Counter
 from xml.etree import ElementTree
 import hashlib, json, re, sys, zipfile, sqlite3, time, csv
@@ -34,6 +34,27 @@ def inspect(stream,meta,live):
     if xmp: ensure(ElementTree.fromstring(xml).find('{http://www.w3.org/1999/02/22-rdf-syntax-ns#}RDF') is not None,'Unexpected sidecar root')
     return ids
 
+def rendition_candidate(refs,ids):
+    if not {'original','motion','edited','editedMotion'} <= refs.keys():return False
+    def keys(k):return ids[refs[k]['sha256']]
+    return (refs['editedMotion'].get('format')=='public.mpeg-4'
+            and refs['edited'].get('format')=='public.jpeg'
+            and not keys('editedMotion')
+            and len(keys('original'))==1 and keys('original')==keys('edited')==keys('motion'))
+
+def verify_rendition(refs):
+    prefix=settings['destination']+'/'
+    entries={}
+    for k in ('edited','motion','editedMotion'):
+        entry=refs[k]
+        if not entry['path'].startswith(prefix):return None
+        entries[k]=dict(entry,relative=entry['path'][len(prefix):])
+    try:
+        p=subprocess.run([str(home/'.tools/restore/Scripts/python.exe'),'-I',str(home/'Photos/check_rendition.py')],
+                         input=json.dumps(entries),capture_output=True,text=True,cwd=root,timeout=60,check=True)
+        return json.loads(p.stdout)
+    except (OSError,subprocess.SubprocessError,ValueError):return None
+
 def audit(partial=False):
     plan=load(root/'selection.json')
     ensure(plan['settings']==settings,'Settings changed')
@@ -42,6 +63,7 @@ def audit(partial=False):
     identifiers={}
     assets=[]
     review=[]
+    renditions=[]
     counts=Counter()
     inspected=set()
     for manifest in sorted(root.glob('part-???.json')):
@@ -93,6 +115,9 @@ def audit(partial=False):
                     if role not in refs: continue
                     if still in refs and identifiers[refs[role]['sha256']] & identifiers[refs[still]['sha256']]:
                         counts[role+'Paired']+=1
+                    elif role=='editedMotion' and rendition_candidate(refs,identifiers) and (proof:=verify_rendition(refs)):
+                        counts['unpairedMp4Renditions']+=1
+                        renditions.append(dict(asset=asset['id'],sha256=refs[role]['sha256'],**proof))
                     else: review.append([idx+1,role,asset['filename']])
             ensure(names==set(z.namelist()) and len(names)==len(z.namelist()),'Uncatalogued or duplicate member')
     ensure(len(assets)==len(set(x['id'] for x in assets)),'Duplicate asset')
@@ -102,7 +127,7 @@ def audit(partial=False):
         ensure(len(assets)==len(plan['assets']) and 0<len(assets)<=settings['items'],'Incomplete')
         if not settings.get('priority'):ensure(len(assets)==settings['items'],'Incomplete pilot selection')
         out=root/('audit-'+str(time.time_ns())+'.json')
-        out.write_text(json.dumps(dict(counts=counts,review=review,assets=assets),indent=1),encoding='utf8')
+        out.write_text(json.dumps(dict(counts=counts,review=review,assets=assets,renditions=renditions),indent=1),encoding='utf8')
         print(out.name)
     return counts
 

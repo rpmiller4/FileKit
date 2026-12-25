@@ -157,6 +157,17 @@ def publish(c,cfg,root):
     check(audit['assets']==[a for _,p in parts for a in p['assets']] and not audit['review'],
           'Audit mismatch or pairs awaiting review')
     run=cfg['destination']
+    with c:
+        c.execute('''CREATE TABLE IF NOT EXISTS unpaired_renditions(
+            run TEXT,asset_key TEXT,sha256 TEXT REFERENCES payloads(sha256),frames INTEGER,
+            duration_us INTEGER,mean_pixel_difference REAL,PRIMARY KEY(run,asset_key),
+            FOREIGN KEY(run,asset_key) REFERENCES inventory(run,asset_key))''')
+        for r in audit.get('renditions',[]):
+            ref=c.execute("SELECT sha256 FROM components WHERE run=? AND asset_key=? AND role='editedMotion'",
+                          (run,r['asset'])).fetchone()
+            check(ref==(r['sha256'],),'Unmatched rendition record')
+            c.execute('INSERT OR IGNORE INTO unpaired_renditions VALUES(?,?,?,?,?,?)',
+                      (run,r['asset'],r['sha256'],r['frames'],r['durationUs'],r['meanPixelDifference']))
     check(re.fullmatch(r'[\w-]+:FileKit-Photos/[\w-]+',run),'Dedicated remote required')
     remote=run.split(':')[0]+':'
     check(any(row.split()[:2]==[remote,'drive'] for row in cloud('listremotes','--long').decode().splitlines()),'Expected Drive')

@@ -64,6 +64,14 @@ The test selection stays fixed at 1,000 items. The database can record multiple 
 
 ## Photos-first queue
 
+Selection exhausts each older scan window before prioritizing smaller files in the next one. This avoids rescanning from the beginning because a large item was left behind. The last pass still checks earlier windows for late arrivals.
+
+### Edited Live Photo exceptions
+
+If the original pair and the edited JPEG share exactly one identifier, a supplemental MP4 without an identifier can be retained as a separate rendition. It never counts as a verified Apple Live Photo pair. The audit rechecks hashes and MP4 type, decodes both videos, compares frame counts and durations, and requires a close match to a detailed edited still. The visual check compares 64 by 48 grayscale samples. A mean absolute difference above 5 levels for every frame fails. This is a consistency check, not proof of Apple Photos compatibility.
+
+The checker needs PyAV and Pillow under .tools/restore/Scripts/python.exe. Missing dependencies, conflicting identifiers or failed comparisons leave the item under review and block publication. Inspect the audit, then use archive volume NUMBER extract ITEM for a separate restore. Re-run archive volume NUMBER audit and confirm review is zero before resuming. Original packages stay immutable. The unpaired_renditions SQLite table records the component hash and check results. Extracted MP4s receive an .mp4 extension even when the archived name was incorrect.
+
 The two capture-year tracks show known photo and standalone video coverage on the same time scale. The newest verified date can come from a recent sample. The queue date is the newest verified capture in older volumes. Neither date proves earlier dates are complete. Unknown periods and undated deferrals need reconciliation.
 
 Press T to open state/photos/Capture.html. Select a year, month, day or hour to narrow the list. Use This month for recent captures and Queue month for the older selection. File names are hidden visually by default but present in the private HTML. Keep that file local. The monitor rewrites it at checkpoints. Refresh the browser to see updates. When capturing project history, use screenshots with names hidden and review them before sharing.

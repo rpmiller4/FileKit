@@ -31,6 +31,7 @@ def extract(home, number):
         leaf=x['name']
         if Path(leaf).name!=leaf or ':' in leaf or role not in ('original','motion','edited','editedMotion','alternative','originalXmp','editedXmp','alternativeXmp'):
             raise ValueError('Unsafe name or role')
+        if role=='editedMotion' and x.get('format')=='public.mpeg-4':leaf=Path(leaf).with_suffix('.mp4').name
         target=restore/leaf
         if target.exists():raise ValueError('Restore collision')
         if x['member']:

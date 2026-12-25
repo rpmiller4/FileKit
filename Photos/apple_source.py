@@ -59,6 +59,7 @@ def describe(asset):
         require(Path(name).name==name and ver.size>0,'Invalid media entry')
         if role in ('edited','alternative','editedMotion'):
             name=Path(name).stem+'-'+role+Path(name).suffix
+        if role=='editedMotion' and ver.type=='public.mpeg-4':name=Path(name).with_suffix('.mp4').name
         parts[role]=dict(name=name,size=ver.size,source=key(ver.checksum),format=ver.type)
     return dict(id=key(asset.id),created=asset.created.isoformat(),filename=asset.calculate_filename(),
                 video=asset.item_type==AssetItemType.MOVIE,parts=parts)
@@ -140,7 +141,9 @@ def older(client,user,old):
         items=[found[a['id']] for a in old['assets']]
         require(items==old['assets'],'Selected version changed')
     else:
-        items=sorted(found.values(),key=priority)[:cfg['items']]
+        # Finish the earliest scanned window before selecting smaller files in a newer one.
+        # Otherwise a single large leftover forces a rescan from the beginning every time.
+        items=sorted(found.values(),key=lambda a:(depths[a['id']],priority(a)))[:cfg['items']]
         require(items,'No additional eligible photos found. Reconcile gaps and deferred videos.')
         selected={a['id'] for a in items}
         depth=min((depths[i] for i in found if i not in selected),default=total-end)
