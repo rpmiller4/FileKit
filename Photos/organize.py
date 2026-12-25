@@ -1,4 +1,4 @@
-"""Additive year/month export from published Drive objects only."""
+"""Additive year/month export from published snapshots, preferring verified local bytes."""
 import calendar, contextlib, datetime, hashlib, json, os, re, runpy, shutil, sqlite3, subprocess, sys, time, uuid, zipfile
 from pathlib import Path
 home=Path(__file__).resolve().parents[1]
@@ -72,14 +72,51 @@ def ensure_file(path,size,digest,write):
         temp.rename(path)
     else: check(path.stat().st_size==size and sha(path)==digest,'Existing local file mismatch')
 
+def retained(r):
+    # Follow the object's own part, which can precede the referencing batch.
+    run=r['run']
+    pilot=base+'/Pilot-001'
+    check(re.fullmatch(re.escape(base)+r'/(Photos-[0-9]{3}|Archive-001)',run),'Unexpected archive')
+    source=r['drive_path']
+    owner=pilot if source.startswith(pilot+'/') else run
+    check(source.startswith(owner+'/'),'Unexpected object owner')
+    rel=source[len(owner)+1:]
+    prefix='batch' if owner==pilot else 'part'
+    check(re.fullmatch(prefix+r'-[0-9]{3}/[^:/\\]+',rel) and not rel.endswith(('.', ' ')),'Unsafe object path')
+    root=bucket(owner)
+    path=root/rel
+    check(path.resolve().is_relative_to(root.resolve()),'Escaping archive path')
+    try:
+        b['safe'](root,True)
+        b['safe'](path.parent,True)
+        b['safe'](path)
+    except FileNotFoundError:
+        return None
+    check(path.stat().st_size==r['package_size'] and sha(path)==r['package'],'Retained archive checksum mismatch')
+    return path
+
+def source_package(r):
+    h=r['package']
+    check(re.fullmatch('[0-9a-f]{64}',h),'Invalid package digest')
+    path=retained(r)
+    if path is not None:
+        return path,'local archive'
+    path=cache/'objects'/h
+    origin='organizer cache' if path.exists() else 'Drive'
+    if origin=='Drive':
+        print('Fetching verified Drive source',r['drive_path'].split('/')[-2],flush=True)
+    ensure_file(path,r['package_size'],h,lambda p:drive('copyto',r['drive_path'],p,'--immutable','--ignore-existing'))
+    return path,origin
+
 def extract(rows):
+    packages={}
     for r in rows:
-        package=cache/'objects'/r['package']
-        if not package.exists():
-            print('Fetching verified Drive source',r['drive_path'].split('/')[-2],flush=True)
-        if r['package'] not in extract.checked:
-            ensure_file(package,r['package_size'],r['package'],lambda p:drive('copyto',r['drive_path'],p,'--immutable','--ignore-existing'))
-            extract.checked.add(r['package'])
+        key=r['package']
+        if key not in packages:
+            package,origin=source_package(r)
+            packages[key]=package
+            print('Source',origin,r['package_size'],'bytes verified',flush=True)
+        package=packages[key]
         def unpack(temp):
             if r['zip_member']:
                 with zipfile.ZipFile(package) as z:
@@ -88,7 +125,7 @@ def extract(rows):
             else:
                 with package.open('rb') as source,temp.open('xb') as out:shutil.copyfileobj(source,out)
         ensure_file(tree/relative(r),r['bytes'],r['sha256'],unpack)
-extract.checked=set()
+
 
 def compare(rows,expected,complete):
     seen=set()

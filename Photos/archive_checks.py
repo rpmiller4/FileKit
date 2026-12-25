@@ -26,6 +26,41 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):api['compare'](bad,expected,True)
         with self.assertRaises(ValueError):api['drive']('delete','irrelevant')
 
+    def test_organizer_local_sources(self):
+        import hashlib
+        from unittest.mock import Mock
+        api=runpy.run_path(str(source/'organize.py'))
+        get=api['source_package']
+        data=b'local package'
+        digest=hashlib.sha256(data).hexdigest()
+        run=api['base']+'/Photos-002'
+        pilot=api['base']+'/Pilot-001'
+        row=dict(run=run,batch='part-008',drive_path=run+'/part-003/part-003.zip',
+                 package=digest,package_size=len(data))
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            bucket=lambda name:root/name.split('/')[-1]
+            path=bucket(run)/'part-003/part-003.zip'
+            path.parent.mkdir(parents=True)
+            path.write_bytes(data)
+            media=bucket(pilot)/'batch-002/movie.MOV'
+            media.parent.mkdir(parents=True)
+            media.write_bytes(data)
+            fetch=Mock(side_effect=lambda cmd,remote,local,*flags:local.write_bytes(data))
+            with patch.dict(get.__globals__,cache=root/'cache',drive=fetch,bucket=bucket):
+                self.assertEqual(get(row),(path,'local archive'))
+                self.assertEqual(get(dict(row,drive_path=pilot+'/batch-002/movie.MOV')),(media,'local archive'))
+                for bad in ['../other','part-001/../../out','part-003/other:stream']:
+                    with self.assertRaises(ValueError):get(dict(row,drive_path=run+'/'+bad))
+                path.write_bytes(b'X'+data[1:])
+                with self.assertRaisesRegex(ValueError,'checksum mismatch'):get(row)
+                fetch.assert_not_called()
+                missing=dict(row,drive_path=run+'/part-004/part-004.zip')
+                self.assertEqual(get(missing)[1],'Drive')
+                self.assertEqual(get(missing)[1],'organizer cache')
+                fetch.assert_called_once()
+                with self.assertRaisesRegex(ValueError,'checksum mismatch'):get(row)
+
     def test_organizer_resume(self):
         import sqlite3
         from unittest.mock import Mock
