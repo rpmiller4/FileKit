@@ -24,16 +24,18 @@ def verify(files):
 def difference(x,y):
     return sum(abs(i-j) for i,j in zip(x,y))/len(x)
 
-def bounce_frames(sample,original,edited):
+def bounce_frames(sample,original,edited,detail=None,cropped=None):
     n=len(edited)
     if n<12 or n%2 or statistics.stdev(sample)<20 or difference(sample,edited[0])>3:
         raise ValueError('Unconfirmed key frame')
-    if max(difference(edited[0],f) for f in edited)<1:
+    activity=detail or edited
+    if max(difference(activity[0],f) for f in activity)<1:
         raise ValueError('Static clip')
     if max(difference(edited[i],edited[-i]) for i in range(1,n//2))>1:
         raise ValueError('Not a mirrored sequence')
     if any(min(difference(f,g) for g in original)>10 for f in edited):
-        raise ValueError('Unrelated frames')
+        if not cropped or any(min(difference(f,g) for g in cropped)>5 for f in edited):
+            raise ValueError('Unrelated frames')
 
 def verify_bounce(data):
     if any(b[4:12]!=b'ftypqt  ' for b in data[1:]):raise ValueError('Expected QuickTime')
@@ -41,6 +43,8 @@ def verify_bounce(data):
         sample=ImageOps.exif_transpose(im).convert('L').resize((64,48)).tobytes()
     clips=[]
     dates=[]
+    detail=[]
+    cropped=[]
     for i,b in enumerate(data[1:]):
         with av.open(io.BytesIO(b)) as stream:
             dates.append(stream.metadata.get('com.apple.quicktime.creationdate'))
@@ -51,11 +55,18 @@ def verify_bounce(data):
             frames=[]
             for frame in stream.decode(video=0):
                 if frame.is_corrupt or len(frames)>=180:raise ValueError('Unexpected frame')
-                frames.append(frame.to_image().convert('L').resize((64,48)).tobytes())
+                im=frame.to_image().convert('L').rotate(frame.rotation,expand=True)
+                frames.append(im.resize((64,48)).tobytes())
+                if i:
+                    detail.append(im.resize((128,96)).tobytes())
+                elif abs(frame.rotation)==90:
+                    # A portrait variation may trim a fixed 5% border on each edge.
+                    w,h=im.size
+                    cropped.append(im.resize((64,48),box=(w*.05,h*.05,w*.95,h*.95)).tobytes())
             if len(frames)<2:raise ValueError('Incomplete clip')
             clips.append(frames)
     if not dates[0] or dates[0]!=dates[1]:raise ValueError('Capture dates disagree')
-    bounce_frames(sample,*clips)
+    bounce_frames(sample,*clips,detail=detail,cropped=cropped)
     return dict(kind='unpairedBounce',frames=len(frames),durationUs=duration,
                 meanPixelDifference=round(difference(sample,frames[0]),3))
 
