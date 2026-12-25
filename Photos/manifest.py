@@ -215,3 +215,9 @@ if __name__=='__main__':
         if '--publish' in sys.argv:
             check(done,'Verification incomplete')
             publish(c,cfg,root)
+            policy=home/'buffer.local.json'
+            if policy.exists() and load(policy).get('releaseAfterPublication') is True:
+                try:
+                    runpy.run_path(str(home/'Photos/buffer.py'))['process'](cfg['destination'],True)
+                except Exception as exc:
+                    print('Buffer cleanup incomplete. Check receipts and retry with buffer.py.',type(exc).__name__,file=sys.stderr)

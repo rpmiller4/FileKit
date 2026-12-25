@@ -1,9 +1,13 @@
-"""Recreate the selected logical files from the retained local archive and pilot."""
+"""Recreate the selected logical files from local packages or verified Drive objects."""
 from pathlib import Path
-import runpy
+import runpy, subprocess, tempfile
 import hashlib, json, shutil, sys, zipfile, uuid
 
-def extract(home, number):
+def extract(home, number, force_drive=False):
+    with tempfile.TemporaryDirectory(dir=home/'state/photos') as folder:
+        restore_item(home,number,Path(folder),force_drive)
+
+def restore_item(home, number, cache, force_drive):
     def load(p):return json.loads(p.read_text(encoding="utf-8-sig"))
     def bucket(dest):return home/'state/photos'/hashlib.sha256(dest.encode()).hexdigest()[:16]
     cfg=runpy.run_path(str(home/'Photos/volume.py'))['cfg']
@@ -24,7 +28,20 @@ def extract(home, number):
             if remote.startswith(dest+'/'):
                 ref=bucket(dest)
                 local=(ref/remote[len(dest)+1:]).resolve()
-                if local.is_relative_to(ref.resolve()) and local.is_file():return local
+                if not local.is_relative_to(ref.resolve()):raise ValueError('Unsafe object path')
+                if local.is_file() and not force_drive:return local
+                if not (ref/'published.json').exists() and dest!=cfg['pilot']:
+                    raise ValueError('Unpublished volume')
+                receipt=load(max(ref.glob('complete-*.json')))
+                entry=receipt['Files'][remote[len(dest)+1:]]
+                target=cache/hashlib.sha256(remote.encode()).hexdigest()
+                if not target.exists():
+                    runpy.run_path(str(home/'Photos/buffer.py'))['profile']()
+                    subprocess.run(['rclone','copyto',remote,str(target),'--immutable','--timeout','90s'],check=True)
+                    with target.open('rb') as f:
+                        if target.stat().st_size!=entry['Size'] or hashlib.file_digest(f,'sha256').hexdigest()!=entry['Sha256']:
+                            raise ValueError('Drive package failed verification')
+                return target
         raise ValueError('Bad reference')
     for role,x in asset['files'].items():
         origin=locate(x['path'])
@@ -45,4 +62,4 @@ def extract(home, number):
                 raise ValueError('Restored bytes failed verification')
     print(f"Restored and checked {len(asset['files'])} components in {restore}")
 
-if __name__=='__main__':extract(Path(__file__).resolve().parents[1],int(sys.argv[1]))
+if __name__=='__main__':extract(Path(__file__).resolve().parents[1],int(sys.argv[1]),'--from-drive' in sys.argv)

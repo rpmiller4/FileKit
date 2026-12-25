@@ -153,6 +153,12 @@ class Archive
             return;
         }
         if (command is "timeline" or "map") { Coverage.Write(home, root); return; }
+        if (File.Exists(Path.Combine(root, "release-started.json")) && command is "verify" or "audit" or "run" or "send" or "next")
+        {
+            Require(command == "verify", "Local buffer released. Use verify for Drive readback or extract for recovery.");
+            Run(python, ["-I", Path.Combine(home, "Photos/buffer.py"), "--readback", cfg.destination.Split('/').Last()], root);
+            return;
+        }
         if (command == "audit") { Run(python, ["-I", Path.Combine(home, "Photos/audit.py")], root); return; }
         if (command == "status") { Run(python, ["-I", Path.Combine(home, "Photos/events.py"), root], root); return; }
         bool verify = command == "verify";

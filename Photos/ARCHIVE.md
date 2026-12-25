@@ -22,15 +22,31 @@ In split mode the producer command is .tools/session/Scripts/python.exe -I -u Ph
 
 archive.settings.json selects a dedicated private Drive location and an existing verified pilot. The sample is 1,000 unique items including standalone videos. Live Photo motion components do not count toward that limit. The sample can run while indexing is incomplete. The program checks the selected identities and versions on restart and stops on drift. It does not certify library completeness or cover other libraries. Keep the pinned settings while this selection is active.
 
-Each part-NNN folder contains a standard ZIP with index.json and the smaller payloads. Media of 64 MiB or more sits next to that ZIP so a large movie can be accessed directly. The maximum batch setting is a target. An individual item may exceed it. All files are retained. ZIP uses the store method to preserve original bytes. No media is transcoded.
+Each part-NNN folder contains a standard ZIP with index.json and the smaller payloads. Media of 64 MiB or more sits next to that ZIP so a large movie can be accessed directly. The maximum batch setting is a target. An individual item may exceed it. Drive retains all packages. Local retention depends on the buffer setting. ZIP uses the store method to preserve original bytes. No media is transcoded.
 
 The index records the source filename and date. Each logical version points to a Drive path and optionally a member inside a ZIP. The SHA-256 value is the content identity. Repeated content points to a single stored object, including content from the previous pilot. A new copy is never requested for an existing matching Drive path. A conflicting remote file stops the transfer. The archive depends on the pilot folder wherever a reference points there.
 
 Original and available adjusted stills, Live Photo MOVs, available edited motion variants, alternate captures and original standalone movies are collected. The pinned library exposes only original standalone movies at archival quality. Edited Live Photo movies may be lower resolution. Rendered files cannot restore Apple Photos adjustment history or albums. Each primary image or standalone movie version has an XMP sidecar using available iCloud fields, which may include sensitive location data. Live motion files share their parent's context. The archive retains embedded metadata unchanged.
 
+## Temporary local storage
+
+By default FileKit keeps local packages. Copy buffer.example.json to buffer.local.json in the repository root and set releaseAfterPublication to true to opt in. Set it to false to keep future volumes. The setting is separate from the frozen selection settings.
+
+FileKit needs room for a whole volume (normally 1,000 library items) and the configured free space reserve. A part passing readback is only an intermediate step. FileKit waits for the complete audit and the verified publication of the SQLite snapshot. It compares part receipts, the final inventory, both SQLite copies, current Drive hashes for the volume, pilot and snapshot, and local package SHA-256 values. Failed checks leave the packages in place. An interruption during removal can leave a partially released volume. Inspect stderr for cleanup warnings. Retry with the same explicit volume name.
+
+From the repository root, preview first. The second command permanently releases only the listed volume's checked staging files. The final command streams all of its packages from Drive to recheck their SHA-256 values without retaining them.
+
+    .tools/session/Scripts/python.exe -I Photos/buffer.py Photos-001
+    .tools/session/Scripts/python.exe -I Photos/buffer.py --apply Photos-001
+    .tools/session/Scripts/python.exe -I Photos/buffer.py --readback Photos-001
+
+Use Archive-001 for the initial mixed volume. Keep state/photos, including library.sqlite, snapshots, selections, audit and readback receipts, the pilot, and release journals. The queue skips published volumes on restart. The release-started.json journal binds retries to the same inventory and snapshot. released.json records completion. Only individual checked ZIP and external media files in part directories are removed. This never issues a delete to Drive or iCloud. The pilot is a shared dependency and remains local. Local metadata and snapshots still grow.
+
+After release, archive volume 1 verify streams packages against prior audited hashes. A new local media audit requires the packages. To retrieve one item, use archive volume 1 extract 74. FileKit downloads missing packages to a temporary directory, verifies each package, and checks the extracted components. Keep iCloud originals. File recovery alone does not demonstrate Apple Photos playback or restoration of editing history.
+
 ## Restoring an item
 
-With the local archive and pilot available, run the following, replacing 74 with the one-based selection number you want. This makes an intentional new restore copy in a unique local folder. It never uploads, imports into Photos or changes existing files.
+With local checkpoints and access to the packages locally or on Drive, run the following, replacing 74 with the one-based selection number you want. This makes an intentional new restore copy in a unique local folder. It never uploads, imports into Photos or changes existing files.
 
     dotnet run --project Photos -c Release --no-build -- archive extract 74
 

@@ -121,8 +121,14 @@ def report():
         if signature!=getattr(report,'exported',None) and rows:
             capture['export'](home,state,rows)
             report.exported=signature
+    released=list(state.glob('*/released.json'))
+    saved=sum(read(p)['bytes'] for p in released)
+    pending=sum(not (p.parent/'released.json').exists() for p in state.glob('*/published.json'))
+    policy=home/'buffer.local.json'
+    auto=policy.exists() and read(policy).get('releaseAfterPublication') is True
+    buffer=f"  Local buffer   {'auto' if auto else 'keep'}   {saved/1e9:.2f} GB released   Published still local {pending}"
     lines+=['','  CURRENT VOLUME    '+phase,bar('Staged',staged,n,95),bar('Read back',verified,n,92),rate,
-            '',f'  Drive throttles    {throttles} failed operations in this volume',
+            buffer,f'  Drive throttles    {throttles} failed operations in this volume',
             '  T  Explore dates & files    M  Volume map    Q  Close monitor',
             '  Refresh every 5s    /    Estimates exclude stops and video pass']
     target=root/'Completion.html'
